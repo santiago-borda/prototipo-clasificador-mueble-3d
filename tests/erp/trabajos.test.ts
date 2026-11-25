@@ -318,6 +318,73 @@ describe("TIE-16: el tenant del cuerpo o de la URL se ignora", () => {
   });
 });
 
+describe("TIE-23: svgPlacas, que no está en el contrato v1, se acepta y se ignora (IE-I19 a IE-I22)", () => {
+  /** Va en la URL y en el nombre del zip: no puede aparecer en lo descargado ni en el trabajo guardado. */
+  const MARCA = "placas-svg";
+  const SHA_SVG = "ab".repeat(32);
+  const URL_PERMITIDA = `${BASE_ERP}/blob/${MARCA}.zip?sig=firma`;
+  const URL_AJENA = `https://blob.ajeno.example/${MARCA}.zip?sig=firma`;
+  const LINEA_BASE = { status: 201, cuerpo: { trabajoUuid: expect.stringMatching(/^[0-9a-f-]{36}$/), estado: "success" } };
+
+  /** Entorno que anota cada URL que la app le pide a `fetch` para descargar. */
+  function entornoQueAnota() {
+    const pedidas: string[] = [];
+    const e = crearEntorno({
+      fetchApp: (fetchSim) => async (input, init) => {
+        pedidas.push(String(input));
+        return fetchSim(input, init);
+      },
+    });
+    return { e, pedidas };
+  }
+  const urlsDelContrato = (c: Record<string, unknown>) => [(c.modelo as { url: string }).url, (c.csv as { url: string }).url].sort();
+  const trabajoGuardado = async (e: Entorno, trabajoUuid: unknown) => {
+    const tenant = (await e.deps.persistence.tenants.findErpTenant(ANA.tenantId))!;
+    return (await e.deps.persistence.jobs.get(tenant.id, String(trabajoUuid)))!;
+  };
+
+  it("línea base: sin svgPlacas, 201 {trabajoUuid, estado: success}", async () => {
+    const { e, pedidas } = entornoQueAnota();
+    const cuerpo = e.sim.cuerpoEnvio(P_OLMO.uuid);
+    expect(cuerpo).not.toHaveProperty("svgPlacas");
+    const { r, cuerpo: resp } = await enviar(e, cuerpo);
+    expect({ status: r.status, cuerpo: resp }).toEqual(LINEA_BASE);
+    expect(pedidas.sort()).toEqual(urlsDelContrato(cuerpo));
+  });
+
+  it.each([
+    ["null", null],
+    ["string con una URL del host del blob permitido", URL_PERMITIDA],
+    ["objeto {url, nombre, version, sha256}", { url: URL_PERMITIDA, nombre: `${MARCA}.zip`, version: 7, sha256: SHA_SVG }],
+    ["string con una URL fuera de ERP_BLOB_ORIGENES (no es 400 url-rechazada)", URL_AJENA],
+  ])("svgPlacas %s: misma respuesta que la línea base, sin descargarlo ni guardarlo", async (_caso, svgPlacas) => {
+    const { e, pedidas } = entornoQueAnota();
+    expect(e.deps.config.blobOrigenes).not.toContain(new URL(URL_AJENA).origin);
+    const cuerpo: Record<string, unknown> = { ...e.sim.cuerpoEnvio(P_OLMO.uuid), svgPlacas };
+    const { r, cuerpo: resp } = await enviar(e, cuerpo);
+    expect({ status: r.status, cuerpo: resp }).toEqual(LINEA_BASE);
+    // La descarga recibe las URLs de modelo y csv, y ninguna otra.
+    expect(pedidas.sort()).toEqual(urlsDelContrato(cuerpo));
+    const guardado = JSON.stringify(await trabajoGuardado(e, resp.trabajoUuid));
+    expect(guardado).toContain(String(resp.trabajoUuid)); // se serializó el trabajo, no un vacío
+    expect(guardado).not.toContain("svgPlacas");
+    expect(guardado).not.toContain(MARCA);
+    expect(guardado).not.toContain(SHA_SVG);
+  });
+
+  it("reenvío del mismo envioUuid con svgPlacas: 200 con el mismo trabajo, sin descargar", async () => {
+    const { e, pedidas } = entornoQueAnota();
+    const cuerpo: Record<string, unknown> = { ...e.sim.cuerpoEnvio(P_OLMO.uuid), svgPlacas: URL_PERMITIDA };
+    const primero = await enviar(e, cuerpo);
+    expect(primero.r.status).toBe(201);
+    const antes = pedidas.length;
+    const segundo = await enviar(e, cuerpo);
+    expect(segundo.r.status).toBe(200);
+    expect(segundo.cuerpo).toEqual(primero.cuerpo);
+    expect(pedidas).toHaveLength(antes);
+  });
+});
+
 describe("TIE-17: GET /api/trabajos/{uuid} de otra carpintería: 404", () => {
   it("404 para otra carpintería, un uuid inexistente o inválido; 401 sin Bearer", async () => {
     const e = crearEntorno();

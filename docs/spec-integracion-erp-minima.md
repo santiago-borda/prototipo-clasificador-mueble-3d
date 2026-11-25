@@ -1,6 +1,6 @@
 # Spec — Integración con el ERP de Casa Mueble según el contrato UCP v1 (pre-entrega 25/11)
 
-Versión 0.3 · 20/11/2026 · Estado: **propuesta, a aprobar por el equipo**
+Versión 0.4 (borrador) · 24/11/2026 · Estado: **propuesta, a aprobar por el equipo**. Sobre la 0.3 (20/11) solo agrega `svgPlacas` (§12 y TIE-23).
 Reemplaza a `claude/spec-integracion-erp-minima-v0.2.md`. Fuente: contrato y guía que mandó Casa Mueble el 20/11 (`casa-mueble/contrato-ucp-v1.md` y `casa-mueble/guia-autenticacion-qa.md`). En esos documentos, "UCP" es este sistema.
 Rama: `erp-integracion-minima`, desde `fable/s2-base-de-datos`. **Primero `git merge fable/s2-base-de-datos`.**
 
@@ -100,6 +100,7 @@ Alternativa descartada salvo que el equipo la prefiera: verificar RS256 con `nod
 | TIE-20 | `ERP_LOGIN_DIRECTO` o `ERP_MODO=simulado` con `NODE_ENV=production`: error al arrancar |
 | TIE-21 | `/p/<qrId>` sigue accesible sin sesión (PB-15) |
 | TIE-22 | Flujo completo con el anfitrión simulado: enviar el trabajo, abrir el iframe, ver el estado y el visor, renovar y vencer el token. Con Playwright si el repo ya lo tiene; si no, prueba manual con captura |
+| TIE-23 | `svgPlacas` (§12): sin el campo (línea base), `null`, string con URL del blob permitido, objeto y URL fuera de `ERP_BLOB_ORIGENES`: 201 `success` igual en todos, sin descargarlo ni guardarlo en el trabajo. Reenvío del mismo `envioUuid`: 200 sin descargar |
 
 ## 7. Paradas
 - **U-dependencias:** `jose` (§5).
@@ -152,3 +153,14 @@ Implementada en `erp-integracion-minima` (commits locales, sin push). Donde esta
 - **IE-I18. El lado del ERP todavía no existe (verificado por Santiago el 20/11, en el ERP de QA):** no hay botón «Enviar a UCP» ni iframe de UCP en la página del proyecto; el contrato describe lo que Casa Mueble va a implementar. Consecuencias: U-erp-front queda bloqueada hasta que lo implementen, el criterio de cierre del §8 se cumple con el anfitrión simulado declarado como simulado, y el protocolo (mensajes, `vence`, `tema`, URLs firmadas, webhook) sigue siendo ASUMIDO: puede cambiar cuando lo implementen. El código solo depende de `ERP_WEB_ORIGEN` y del contrato, así que un cambio se absorbe en `src/lib/erp/protocolo.ts` y `src/server/integracion/envio.ts`.
 - **Hecho el 20/11:** TIE-22 a mano en el navegador contra el anfitrión simulado (declarado como simulado), con capturas del envío 201, el iframe, el visor, el 422 `failed`, la sesión vencida y las cabeceras `frame-ancestors`; y la suite completa contra PostgreSQL 17 local (972 pasan, 0 fallas).
 - **Pendiente:** U-erp-real; U-erp-front; IE-14.
+
+## 12. Borrador v0.4: `svgPlacas` en `POST /api/trabajos` (24/11)
+> `svgPlacas` es un campo aceptado e ignorado en la versión de prueba (IE-I19 a IE-I22). No figura en el contrato v1; su forma exacta está sin confirmar (consulta 76).
+
+Casa Mueble informó el 24/11 que va a mandar `svgPlacas`: la URL de un zip con un `.svg` por placa, o `null`. Decisión del equipo (24/11), opción (a): en la pre-entrega se acepta y se ignora. El código no cambia.
+
+- **IE-I19 (ASUMIDO).** Con `svgPlacas` ausente, `null`, string u objeto, `POST /api/trabajos` responde igual que sin el campo: 201 `{trabajoUuid, estado: "success"}` en un envío nuevo válido y 200 al reenviar el mismo `envioUuid`.
+- **IE-I20 (ASUMIDO).** `svgPlacas` no se descarga: la descarga solo recibe las URLs de `modelo` y `csv`.
+- **IE-I21 (ASUMIDO).** `svgPlacas` no se guarda: ni el trabajo ni el almacenamiento contienen ese valor.
+- **IE-I22 (ASUMIDO).** Una URL ajena a `ERP_BLOB_ORIGENES` dentro de `svgPlacas` no da 400 `url-rechazada`: no se valida porque no se usa.
+- Sin cambios: un cuerpo de más de 64 KB da 400 y una `version` distinta de 1 da 400.

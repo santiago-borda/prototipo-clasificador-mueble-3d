@@ -30,6 +30,8 @@ export const P1 = {
 } as const;
 
 export const PLACA_1 = {
+  anchoMm: 2000,
+  altoMm: 1200,
   cortes: [
     corte(P1.V1, [982, 0, 982, 1200], 1),
     corte(P1.H1, [0, 552, 982, 552], 2),
@@ -55,9 +57,20 @@ export const P2 = {
 } as const;
 
 export const PLACA_2 = {
+  anchoMm: 1000,
+  altoMm: 500,
   cortes: [corte(P2.H1, [0, 38, 406, 38], 3), corte(P2.H2, [0, 78, 1000, 78], 1), corte(P2.V1, [406, 0, 406, 78], 2)],
   piezas: [pieza(0, "A", 0, 0, 404, 36), pieza(1, "A", 0, 40, 404, 36)],
 };
+
+/** Las 4 piezas del gabinete (las cajas de los <path> de su SVG): A, B, C, C. */
+export const PIEZAS_GABINETE: PiezaPlaca[] = [
+  pieza(0, "A", 10, 10, 799.56, 399.56),
+  pieza(1, "B", 10, 412.5, 763.78, 399.78),
+  pieza(2, "C", 10, 815.2, 699.78, 399.78),
+  pieza(3, "C", 10, 1217.9, 699.78, 399.78),
+];
+export const MEDIDAS_GABINETE = { anchoMm: 2800, altoMm: 2070 };
 
 export const GABINETE: CortePlaca[] = [
   corte("v:7.0:0.0-2070.0", [7, 2070, 7, 0], 1),

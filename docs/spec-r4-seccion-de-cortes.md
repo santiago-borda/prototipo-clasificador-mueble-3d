@@ -310,12 +310,14 @@ Gabinete (el único dato que distingue esta regla de «verticales primero», por
 export function cortesDePieza(p: PiezaPlaca, cortes: readonly CortePlaca[], tol: number): string[];
 export function plegarEventos(eventos: readonly EventoCorte[]): EstadoPlaca;
 export function siguienteCorte(orden: readonly string[], estado: EstadoPlaca): string | null;
-/** Índices de las piezas con al menos un corte que las delimita y todos hechos. */
-export function piezasCortadas(piezas: readonly PiezaPlaca[], cortes: readonly CortePlaca[], estado: EstadoPlaca, tol: number): number[];
+/** Cortes de borde (D-R4-5): el refilado. `piezas` son todas las de la placa. */
+export function cortesDeBorde(piezas: readonly PiezaPlaca[], cortes: readonly CortePlaca[], placa: { anchoMm: number; altoMm: number }, p: ParametrosPlaca): string[];
+/** Índices de las piezas con al menos un corte que las delimita y no es de borde, y todos esos hechos. */
+export function piezasCortadas(piezas: readonly PiezaPlaca[], cortes: readonly CortePlaca[], estado: EstadoPlaca, placa: { anchoMm: number; altoMm: number }, p: ParametrosPlaca): number[];
 /** El corteId que revierte «Deshacer» (A-17); null si no hay ninguno. */
 export function objetivoDeshacer(eventos: readonly EventoCorte[]): string | null;
 ```
-- `tol` = `toleranciaContactoMm` (A-11). Un corte vertical delimita la pieza si su x está a ≤ `tol` de `p.x` o de `p.x + p.ancho` y su tramo en y cubre al menos la mitad del alto de la pieza (horizontal: lo mismo con y, `p.alto` y el ancho). Oblicuas: nunca. **ASUMIDO.**
+- En `cortesDePieza`, `tol` = `toleranciaContactoMm` (A-11). Un corte vertical delimita la pieza si su x está a ≤ `tol` de `p.x` o de `p.x + p.ancho` y su tramo en y cubre al menos la mitad del alto de la pieza (horizontal: lo mismo con y, `p.alto` y el ancho). Oblicuas: nunca. **ASUMIDO.**
 - `plegarEventos`: en orden de `seq`. `hecho` marca el corte si está sin hacer; **si ya estaba hecho se ignora y queda la primera marca** (quien lo cortó de verdad). `deshecho` desmarca (si no estaba hecho, se ignora). `reinicio` vacía. Después de un `deshecho` o un `reinicio`, el próximo `hecho` es una marca nueva. La API no guarda repetidos (§5.6); la regla hace que la función esté definida igual. Recibe los eventos de **una** placa: lanza `SecuenciaDeEventosInvalidaError` si las `seq` no son 1..n o si hay eventos de más de una `placa`.
 - Una pieza sin cortes que la delimiten nunca queda «cortada» (se muestra «sin cortes asociados» en la mini-ficha).
 - **Cortes de borde (D-R4-5, A-28):** `cortesDeBorde` devuelve los `corteId` de borde de una placa. Con `t` = `toleranciaContactoMm`, `h` = `holguraNivel1Mm` y una placa de `W` × `H`, un corte vertical en x = c es de borde si (c ≤ `h` y ninguna pieza tiene `p.x` < c − `t`) o (`W` − c ≤ `h` y ninguna tiene `p.x + p.ancho` > c + `t`). Uno horizontal, lo mismo con y, `p.alto` y `H`. Los límites son inclusivos. Oblicuas: nunca. Necesita **todas** las piezas de la placa.
@@ -612,7 +614,7 @@ Orden esperado: H2, V1, H1. Cortes por pieza: índice 0 = {H1, V1}; índice 1 = 
 - **Implementado:** código y prueba automática en verde en un worktree limpio, con `typecheck`, `lint` y `npm test` en verde (y la batería con `TEST_DATABASE_URL` si toca la base).
 - **Demostrado:** Implementado **y** evidencia manual guardada (captura con fecha) en un navegador o celular, contra el ERP simulado **declarado como simulado** o contra QA con aprobación. Para el parser, «Demostrado» exige además un SVG de **Casa Mueble** (hoy no hay: máximo Implementado).
 
-Al 07/12/2026, **R4-09 a R4-24 y R4-62 están Implementados** (R4-A: R4-09 a R4-19 y R4-62; R4-B: R4-20 a R4-24). **R4-25 y R4-26 están En curso:** les falta D-R4-5. Ninguno está Demostrado: no hay SVG de Casa Mueble. El resto está Planificado.
+Al 07/12/2026, **R4-09 a R4-26 y R4-62 están Implementados** (R4-A: R4-09 a R4-19 y R4-62; R4-B: R4-20 a R4-26, con D-R4-5 sumada el mismo día). Ninguno está Demostrado: no hay SVG de Casa Mueble. El resto está Planificado.
 
 ### A. Recepción de `svgPlacas` (sesión R4-D)
 | Id | Requisito | Prueba | Estado |
@@ -646,8 +648,8 @@ Al 07/12/2026, **R4-09 a R4-24 y R4-62 están Implementados** (R4-A: R4-09 a R4-
 | R4-22 | Devuelve todos los `corteId`, sin repetir | TR4-22 | Implementado |
 | R4-23 | Se reemplaza en un solo lugar y tiene versión | TR4-23: `ordenarCortes === ordenPorNiveles` y `ORDEN_VERSION === "orden-propuesto/1"` | Implementado |
 | R4-24 | Cambiar la estrategia no cambia ningún `corteId` ni el estado plegado | TR4-24: con una estrategia inversa, mismos `corteId` y mismo `plegarEventos` | Implementado |
-| R4-25 | `cortesDePieza` y `cortesDeBorde` según §5.4 (D-R4-5) | TR4-25: conjuntos del §9; cortes de borde: `v:7.0` y `h:7.0` en el gabinete (`v:809.5` y `h:1617.6` no), ninguno en las placas sintéticas; casos escritos: los cuatro bordes, 30 y 30,1 mm, pieza entre el corte y el borde, oblicua | En curso |
-| R4-26 | `plegarEventos`, `siguienteCorte`, `piezasCortadas`, `objetivoDeshacer` según §5.4 | TR4-26: marcar V1 y H1 en la placa 1 → A cortada; deshacer → H1; reinicio → vacío; seq con hueco → error; `hecho` de Ana y `hecho` repetido de Bruno → queda Ana con su hora; hecho, deshecho y hecho → queda la segunda marca; V1, H1 y V1 repetido → deshacer da H1; D-R4-5: en el gabinete, con los cortes que no son de borde de una pieza hechos queda cortada sin marcar el refilado; una pieza delimitada solo por cortes de borde no queda cortada | En curso |
+| R4-25 | `cortesDePieza` y `cortesDeBorde` según §5.4 (D-R4-5) | TR4-25: conjuntos del §9; cortes de borde: `v:7.0` y `h:7.0` en el gabinete (`v:809.5` y `h:1617.6` no), ninguno en las placas sintéticas; casos escritos: los cuatro bordes, 30 y 30,1 mm, pieza entre el corte y el borde, oblicua | Implementado |
+| R4-26 | `plegarEventos`, `siguienteCorte`, `piezasCortadas`, `objetivoDeshacer` según §5.4 | TR4-26: marcar V1 y H1 en la placa 1 → A cortada; deshacer → H1; reinicio → vacío; seq con hueco → error; `hecho` de Ana y `hecho` repetido de Bruno → queda Ana con su hora; hecho, deshecho y hecho → queda la segunda marca; V1, H1 y V1 repetido → deshacer da H1; D-R4-5: en el gabinete, con los cortes que no son de borde de una pieza hechos queda cortada sin marcar el refilado; una pieza delimitada solo por cortes de borde no queda cortada | Implementado |
 
 ### D. Persistencia (sesión R4-C)
 | Id | Requisito | Prueba | Estado |
@@ -811,6 +813,7 @@ Se suman a las consultas abiertas; numeración provisoria.
 - **Textos de medidas dentro del SVG:** la letra es «el único `<text>` dentro de la caja» y cualquier `transform` rechaza la placa. El gabinete se exportó sin medidas sobre las piezas y los PDF de Casa Mueble sí las muestran (algunas en vertical). Si el SVG real las trae, las piezas quedarían sin letra y la placa podría quedar `transform-no-soportado`. **Verificación (la hace el equipo, sin Casa Mueble):** reexportar el gabinete desde OpenCutList con las medidas visibles y pasarlo por `leerPlaca`. **Si falla, propuesta ASUMIDA:** un `transform` en un `<text>` no rechaza la placa (ese texto se ignora); con varios textos en una pieza, la letra es el único que no termina en «mm» ni es solo un número; sumar ese SVG al fixture. No bloquea.
 
 ## 14. Historial
+- **07/12/2026, D-R4-5 en código:** `cortesDeBorde` y `piezasCortadas` sin los cortes de borde (`src/lib/cortes/estado.ts`). Cambia la firma de `piezasCortadas`: en lugar de `tol` recibe las medidas de la placa y `ParametrosPlaca` (§5.4). R4-25 y R4-26 vuelven a Implementado. Sin base.
 - **07/12/2026, v0.3** (solo este documento). **D-R4-5, decisión del equipo:** el corte de borde (refilado) no cuenta para dar una pieza por cortada (§3.7, §5.4, §6.5, §9, A-28, R4-25, R4-26, R4-48, R4-Q8). Al escribirla se vio que «sin piezas entre el corte y el borde» también tomaba `v:809.5` del gabinete; el equipo sumó la condición de estar a ≤ `holguraNivel1Mm` del borde. Además: `indice` cuenta solo las piezas legibles (§5.1); textos de aviso de piezas ilegibles y de cortes unificados (§5.6); `CHECK` `cut_event_cut_id_ck` (§6.4, R4-35); R4-62 pasa a Implementado; riesgo de los textos de medidas (§13). Las tres correcciones de la v0.2 ya estaban en el texto.
 - **07/12/2026, sesión R4-A** (rama `r4-a`, desde `r4-seccion-de-cortes`): R4-09 a R4-19 pasan a Implementado (`src/lib/cortes/`, `tests/cortes/`, `tests/fixtures/cortes/`); R4-62 en verde sin editar sus pruebas. Sin cambios de texto en los requisitos ni en los contratos; sin base.
 - **07/12/2026, sesión R4-B** (rama `r4-b`, desde `r4-seccion-de-cortes`): R4-20 a R4-26 pasan a Implementado (`src/lib/cortes/orden.ts` y `estado.ts`, `tests/cortes/`). El orden del gabinete del §5.3 se verificó a mano desde su SVG: coincide. Sin cambios de texto en los requisitos ni en los contratos; sin base.

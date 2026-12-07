@@ -1,7 +1,7 @@
-// R4-25 y R4-26 (docs/spec-r4-seccion-de-cortes.md §5.4): qué cortes delimitan una pieza y estado de los checks a
-// partir de los eventos (que solo se agregan). Puro.
+// R4-25 y R4-26 (docs/spec-r4-seccion-de-cortes.md §5.4): qué cortes delimitan una pieza, cuáles son de borde y
+// estado de los checks a partir de los eventos (que solo se agregan). Puro.
 
-import type { CortePlaca, EstadoPlaca, EventoCorte, MarcaCorte, PiezaPlaca } from "./tipos";
+import type { CortePlaca, EstadoPlaca, EventoCorte, MarcaCorte, ParametrosPlaca, PiezaPlaca } from "./tipos";
 
 /** Margen para comparar decimales: 100 − 96,5 puede no dar exactamente 3,5. */
 const EPSILON = 1e-9;
@@ -24,6 +24,34 @@ export function cortesDePieza(p: PiezaPlaca, cortes: readonly CortePlaca[], tol:
     .filter((c) => {
       if (c.eje === "vertical") return delimita((c.x1 + c.x2) / 2, c.y1, c.y2, [p.x, p.x + p.ancho], p.y, p.alto);
       if (c.eje === "horizontal") return delimita((c.y1 + c.y2) / 2, c.x1, c.x2, [p.y, p.y + p.alto], p.x, p.ancho);
+      return false;
+    })
+    .map((c) => c.corteId);
+}
+
+/**
+ * Cortes de borde (D-R4-5), o sea el refilado: paralelos a un borde de la placa, sin ninguna pieza entre ellos y ese
+ * borde y a no más de `holguraNivel1Mm` de él. Sin la distancia, el corte que separa el sobrante también entraría.
+ * ASUMIDO (A-28): se miran las piezas de todo ese lado, no solo las que enfrentan al tramo. Necesita todas las piezas.
+ */
+export function cortesDeBorde(
+  piezas: readonly PiezaPlaca[],
+  cortes: readonly CortePlaca[],
+  placa: { anchoMm: number; altoMm: number },
+  p: ParametrosPlaca,
+): string[] {
+  const tol = p.toleranciaContactoMm + EPSILON;
+  const holgura = p.holguraNivel1Mm + EPSILON;
+  /** `tramos`: dónde empieza y dónde termina cada pieza en el eje perpendicular al corte. */
+  const junto = (fija: number, medida: number, tramos: [number, number][]) =>
+    (fija <= holgura && tramos.every(([desde]) => desde >= fija - tol)) ||
+    (medida - fija <= holgura && tramos.every(([, hasta]) => hasta <= fija + tol));
+  const enX = piezas.map((q): [number, number] => [q.x, q.x + q.ancho]);
+  const enY = piezas.map((q): [number, number] => [q.y, q.y + q.alto]);
+  return cortes
+    .filter((c) => {
+      if (c.eje === "vertical") return junto((c.x1 + c.x2) / 2, placa.anchoMm, enX);
+      if (c.eje === "horizontal") return junto((c.y1 + c.y2) / 2, placa.altoMm, enY);
       return false;
     })
     .map((c) => c.corteId);
@@ -61,19 +89,24 @@ export function siguienteCorte(orden: readonly string[], estado: EstadoPlaca): s
   return orden.find((id) => !Object.hasOwn(estado.hechos, id)) ?? null;
 }
 
-/** Índices de las piezas con al menos un corte que las delimita y todos hechos. */
+/**
+ * Índices de las piezas con al menos un corte que las delimita y no es de borde, y todos esos hechos (D-R4-5).
+ * `piezas` son todas las de la placa: de ellas sale cuáles son los cortes de borde.
+ */
 export function piezasCortadas(
   piezas: readonly PiezaPlaca[],
   cortes: readonly CortePlaca[],
   estado: EstadoPlaca,
-  tol: number,
+  placa: { anchoMm: number; altoMm: number },
+  p: ParametrosPlaca,
 ): number[] {
+  const borde = new Set(cortesDeBorde(piezas, cortes, placa, p));
   return piezas
-    .filter((p) => {
-      const propios = cortesDePieza(p, cortes, tol);
+    .filter((q) => {
+      const propios = cortesDePieza(q, cortes, p.toleranciaContactoMm).filter((id) => !borde.has(id));
       return propios.length > 0 && propios.every((id) => Object.hasOwn(estado.hechos, id));
     })
-    .map((p) => p.indice);
+    .map((q) => q.indice);
 }
 
 /** El corteId que revierte «Deshacer» (A-17): el de la marca vigente más nueva; null si no hay ninguno. */

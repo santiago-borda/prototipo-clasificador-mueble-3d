@@ -15,6 +15,7 @@
 
 import { checkAssociation } from "@/data/mapping";
 import type { FurnitureDef, Module, PieceType } from "@/data/types";
+import { claveErp, qrIdErp } from "@/lib/cortes/codigos";
 import type { PiezaDelListado } from "@/lib/csv-ocl/envio";
 import { measureDimsMm } from "@/importer/dims";
 import { componentCode, shortCode } from "@/model/ids";
@@ -23,13 +24,8 @@ import { verifyModel } from "@/model/verifyModel";
 
 export type ErpFurnitureDef = Omit<FurnitureDef, "modelUrl">;
 
-/**
- * Clave del mueble en el registro del navegador: los primeros 12 caracteres hexadecimales del UUID del trabajo (un
- * trabajo = un modelo guardado). Corta para que los qrId no sean larguísimos; dentro de un navegador no choca.
- */
-export function claveErp(trabajoUuid: string): string {
-  return trabajoUuid.toLowerCase().replace(/[^0-9a-f]/g, "").slice(0, 12);
-}
+// La clave y la regla del qrId viven en `lib/cortes/codigos.ts` (R4-17): la mini-ficha de cortes usa las mismas.
+export { claveErp };
 
 function medidasMm(part: FurniturePart): [number, number, number] {
   const box = part.geometry.boundingBox;
@@ -58,16 +54,11 @@ export function defDesdeModeloErp(
   }
   const codigos = [...porCodigo.keys()].sort();
 
-  // Como en el importador: si dos códigos terminan igual, el qrId usa el código completo.
-  const cortos = new Map<string, number>();
-  for (const code of codigos) cortos.set(shortCode(code), (cortos.get(shortCode(code)) ?? 0) + 1);
-  const sufijo = (code: string) => ((cortos.get(shortCode(code)) ?? 0) > 1 ? code : shortCode(code)).toLowerCase();
-
   const pieceTypes: PieceType[] = codigos.map((code) => {
     const partes = porCodigo.get(code)!;
     const [lengthMm, widthMm, thicknessMm] = medidasMm(partes[0]);
     return {
-      qrId: `${prefijo}-${sufijo(code)}`,
+      qrId: qrIdErp(opciones.trabajoUuid, code, codigos),
       code,
       name: `Pieza ${shortCode(code)}`,
       moduleId: modulo.id,
@@ -131,12 +122,10 @@ export function defDesdeListadoErp(
   const modulo: Module = { id: "mod-erp", qrId: `${prefijo}-modulo`, furnitureId, name: "Modelo del ERP" };
 
   const piezas = [...listado.piezas].sort((a, b) => (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
-  const cortos = new Map<string, number>();
-  for (const p of piezas) cortos.set(shortCode(p.codigo), (cortos.get(shortCode(p.codigo)) ?? 0) + 1);
-  const sufijo = (code: string) => ((cortos.get(shortCode(code)) ?? 0) > 1 ? code : shortCode(code)).toLowerCase();
+  const codigos = piezas.map((p) => p.codigo);
 
   const pieceTypes: PieceType[] = piezas.map((p) => ({
-    qrId: `${prefijo}-${sufijo(p.codigo)}`,
+    qrId: qrIdErp(opciones.trabajoUuid, p.codigo, codigos),
     code: p.codigo,
     name: p.nombre !== "" ? p.nombre : `Pieza ${shortCode(p.codigo)}`,
     moduleId: modulo.id,

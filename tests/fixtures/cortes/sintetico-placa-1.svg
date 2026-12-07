@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- Generator: SketchUp, OpenCutList Extension, Version 7.1.0 -->
+<!-- FIXTURE SINTÉTICO: NO ES DATO REAL. Escrito a mano; no lo generó OpenCutList. -->
+<svg width="2000.0mm" height="1200.0mm" viewBox="0 0 2000.0 1200.0" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:serif="http://www.serif.com/" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:shaper="http://www.shapertools.com/namespaces/shaper">
+ <g id="OCL_BIN">
+  <rect x="0" y="0" width="2000.0" height="1200.0" stroke="#0068ff" fill="none" />
+ </g>
+ <g id="OCL_PART">
+  <g id="OCL_PART___A" serif:id="OCL_PART___A" inkscape:label="OCL_PART___A">
+   <path stroke="none" fill="#000000" id="OCL_PART____0_000Z" serif:id="OCL_PART____0_000Z" inkscape:label="OCL_PART____0_000Z" d="M 980.0,0.0 L 0.0,0.0 L 0.0,550.0 L 980.0,550.0Z" />
+   <text x="490.0" y="275.0" fill="#00ffff" font-family="monospace" font-size="60.0" text-anchor="middle" dominant-baseline="middle">A</text>
+  </g>
+  <g id="OCL_PART___B" serif:id="OCL_PART___B" inkscape:label="OCL_PART___B">
+   <path stroke="none" fill="#000000" id="OCL_PART____0_000Z" serif:id="OCL_PART____0_000Z" inkscape:label="OCL_PART____0_000Z" d="M 600.0,554.0 L 0.0,554.0 L 0.0,854.0 L 600.0,854.0Z" />
+   <text x="300.0" y="704.0" fill="#00ffff" font-family="monospace" font-size="60.0" text-anchor="middle" dominant-baseline="middle">B</text>
+  </g>
+  <g id="OCL_PART___C" serif:id="OCL_PART___C" inkscape:label="OCL_PART___C">
+   <path stroke="none" fill="#000000" id="OCL_PART____0_000Z" serif:id="OCL_PART____0_000Z" inkscape:label="OCL_PART____0_000Z" d="M 904.0,554.0 L 604.0,554.0 L 604.0,854.0 L 904.0,854.0Z" />
+   <text x="754.0" y="704.0" fill="#00ffff" font-family="monospace" font-size="60.0" text-anchor="middle" dominant-baseline="middle">C</text>
+  </g>
+  <g id="OCL_PART___D" serif:id="OCL_PART___D" inkscape:label="OCL_PART___D">
+   <path stroke="none" fill="#000000" id="OCL_PART____0_000Z" serif:id="OCL_PART____0_000Z" inkscape:label="OCL_PART____0_000Z" d="M 1484.0,0.0 L 984.0,0.0 L 984.0,400.0 L 1484.0,400.0Z" />
+   <text x="1234.0" y="200.0" fill="#00ffff" font-family="monospace" font-size="60.0" text-anchor="middle" dominant-baseline="middle">D</text>
+  </g>
+ </g>
+ <g id="OCL_CUT">
+  <line x1="982.0" y1="0.0" x2="982.0" y2="1200.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+  <line x1="0.0" y1="552.0" x2="982.0" y2="552.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+  <line x1="0.0" y1="856.0" x2="982.0" y2="856.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+  <line x1="982.0" y1="402.0" x2="2000.0" y2="402.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+  <line x1="602.0" y1="552.0" x2="602.0" y2="856.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+  <line x1="906.0" y1="552.0" x2="906.0" y2="856.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+  <line x1="1486.0" y1="0.0" x2="1486.0" y2="402.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+ </g>
+</svg>

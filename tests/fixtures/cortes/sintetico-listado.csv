@@ -1,0 +1,6 @@
+﻿No.;Designación;Cantidad;Longitud - cruda;Ancho - crudo;Espesor - crudo;Longitud;Anchura;Grosor;Area - final;Tipo de material;Nombre del material;Descripción del material;URL del material;Nombres de instancias;Descripción;URL;Etiquetas;Longitud del borde 1;Longitud del borde 2;Ancho del borde 1;Ancho de borde 2;Frente;Dorso;Etiquetas
+A;0001-01-M01-C01;1;980,0 mm;550,0 mm;18,0 mm;980,0 mm;550,0 mm;18,0 mm;0,54 m²;Tablero;Blanco Nature 18;"";"";"";SINTÉTICO C01;"";"";"";"";"";"";"";"";Layer0
+B;9999-01-M01-C90;1;600,0 mm;300,0 mm;18,0 mm;600,0 mm;300,0 mm;18,0 mm;0,18 m²;Tablero;Blanco Nature 18;"";"";"";SINTÉTICO C90;"";"";"";"";"";"";"";"";Layer0
+C;9999-01-M01-C91;1;300,0 mm;300,0 mm;18,0 mm;300,0 mm;300,0 mm;18,0 mm;0,09 m²;Tablero;Blanco Nature 18;"";"";"";SINTÉTICO C91;"";"";"";"";"";"";"";"";Layer0
+D;9999-01-M01-C92;1;500,0 mm;400,0 mm;18,0 mm;500,0 mm;400,0 mm;18,0 mm;0,20 m²;Tablero;Blanco Nature 18;"";"";"";SINTÉTICO C92;"";"";"";"";"";"";"";"";Layer0
+A;0001-01-M01-C07;2;404,0 mm;36,0 mm;18,0 mm;404,0 mm;36,0 mm;18,0 mm;0,01 m²;Tablero;SINTÉTICO 18;"";"";"";SINTÉTICO C07;"";"";"";"";"";"";"";"";Layer0

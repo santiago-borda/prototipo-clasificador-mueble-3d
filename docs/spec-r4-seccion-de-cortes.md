@@ -596,7 +596,7 @@ Orden esperado: H2, V1, H1. Cortes por pieza: índice 0 = {H1, V1}; índice 1 = 
 - **Implementado:** código y prueba automática en verde en un worktree limpio, con `typecheck`, `lint` y `npm test` en verde (y la batería con `TEST_DATABASE_URL` si toca la base).
 - **Demostrado:** Implementado **y** evidencia manual guardada (captura con fecha) en un navegador o celular, contra el ERP simulado **declarado como simulado** o contra QA con aprobación. Para el parser, «Demostrado» exige además un SVG de **Casa Mueble** (hoy no hay: máximo Implementado).
 
-Al 04/12/2026 **todos los requisitos están Planificados.**
+Al 07/12/2026, **R4-09 a R4-19 están Implementados** (sesión R4-A; ninguno Demostrado: no hay SVG de Casa Mueble) y el resto, Planificado.
 
 ### A. Recepción de `svgPlacas` (sesión R4-D)
 | Id | Requisito | Prueba | Estado |
@@ -610,17 +610,17 @@ Al 04/12/2026 **todos los requisitos están Planificados.**
 ### B. Parser (sesión R4-A)
 | Id | Requisito | Prueba | Estado |
 |---|---|---|---|
-| R4-10 | `leerXmlAcotado` acepta el subconjunto de §6.3 y rechaza lo demás con su motivo | TR4-10: DOCTYPE con `[`, `<!ENTITY`, `&foo;`, CDATA, `<?php`, etiquetas sin cerrar, atributo repetido, profundidad 65, 20.001 elementos | Planificado |
-| R4-11 | Mismo árbol que `DOMParser` de jsdom en los SVG del gabinete y del fixture | TR4-11: nombres, atributos y texto, nodo por nodo, con la normalización de §6.3; más un caso escrito en la prueba con contenido mixto, un comentario en medio del texto, `\r\n` y un salto de línea dentro de un atributo | Planificado |
-| R4-12 | `leerPlaca` en el gabinete: 2800 × 2070; 4 piezas con letras A, B, C, C; 10 cortes; suma 11,317 m ± 0,001; niveles 3 / 4 / 3 (V5). `diagrama-canto.svg`: 75000 × 22, 10 piezas `<rect>` con su letra y `cortes: null`; `esDiagramaCanto` (A-27): `true` en `diagrama-canto.svg`, `false` en el gabinete, y en SVG escritos en la prueba `true` con alto 100 y `false` con alto 100,1 o con `OCL_CUT` | TR4-12 | Planificado |
-| R4-13 | `leerPlaca` en el fixture: medidas, piezas, `corteId` y niveles de las tablas del §9 | TR4-13 | Planificado |
-| R4-14 | Rechazos: escala distinta, sin `OCL_PART` exacto (un SVG que solo tiene `OCL_PART___A` da `sin-piezas`), `transform`, curvas (pieza ilegible), sin `OCL_CUT` (`cortes: null`) | TR4-14 (SVG escritos en la prueba, que lo dice) | Planificado |
-| R4-15 | Líneas repetidas se unifican (`cortesUnificados`) | TR4-15 | Planificado |
-| R4-16 | `asignarCodigos` infiere el material (A-04): placa 1 → Blanco Nature 18, placa 2 → SINTÉTICO 18; pieza rotada → `rotada`; letra sin fila, medida que no coincide o dos materiales posibles → material `null` y aviso. Gabinete: «Blanco 18» | TR4-16 | Planificado |
-| R4-17 | `qrIdErp` da el mismo qrId que `defDesdeListadoErp`, con todos los códigos del listado | TR4-17: códigos del fixture; dos códigos que terminan igual en la misma placa; y un código de la placa 1 que termina igual que otro que está **solo en la placa 2** (`0001-01-M01-C01` y `9999-01-M01-C01`): los dos usan el código completo, y pasar solo los códigos de la placa daría otro qrId | Planificado |
-| R4-18 | `src/lib/cortes/` es puro: sin `react`, `three`, `next`, `node:*`, `DOMParser` ni `src/server/` | TR4-18 (prueba estática de imports, como PB-13) | Planificado |
-| R4-19 | `tramosContiguos` según A-24; nunca cambia los cortes | TR4-19: gabinete → `[]` (las dos verticales en x = 709,7 siguen siendo dos cortes; con tolerancia 3,5 también, porque una horizontal pasa por la unión); fixture → `[]`; escritos en la prueba: dos tramos que se tocan → 1 par, superpuestos → 1 par, que se tocan con un corte perpendicular que pasa de lado a lado → `[]` | Planificado |
-| R4-09 | `placaIdDe` y `leerPlacaId` según §5.1 (D-R4-4) | TR4-09: ida y vuelta; `null` para posición 0, 51, `01`, sin posición, mayúsculas y 63 caracteres | Planificado |
+| R4-10 | `leerXmlAcotado` acepta el subconjunto de §6.3 y rechaza lo demás con su motivo | TR4-10: DOCTYPE con `[`, `<!ENTITY`, `&foo;`, CDATA, `<?php`, etiquetas sin cerrar, atributo repetido, profundidad 65, 20.001 elementos | Implementado |
+| R4-11 | Mismo árbol que `DOMParser` de jsdom en los SVG del gabinete y del fixture | TR4-11: nombres, atributos y texto, nodo por nodo, con la normalización de §6.3; más un caso escrito en la prueba con contenido mixto, un comentario en medio del texto, `\r\n` y un salto de línea dentro de un atributo | Implementado |
+| R4-12 | `leerPlaca` en el gabinete: 2800 × 2070; 4 piezas con letras A, B, C, C; 10 cortes; suma 11,317 m ± 0,001; niveles 3 / 4 / 3 (V5). `diagrama-canto.svg`: 75000 × 22, 10 piezas `<rect>` con su letra y `cortes: null`; `esDiagramaCanto` (A-27): `true` en `diagrama-canto.svg`, `false` en el gabinete, y en SVG escritos en la prueba `true` con alto 100 y `false` con alto 100,1 o con `OCL_CUT` | TR4-12 | Implementado |
+| R4-13 | `leerPlaca` en el fixture: medidas, piezas, `corteId` y niveles de las tablas del §9 | TR4-13 | Implementado |
+| R4-14 | Rechazos: escala distinta, sin `OCL_PART` exacto (un SVG que solo tiene `OCL_PART___A` da `sin-piezas`), `transform`, curvas (pieza ilegible), sin `OCL_CUT` (`cortes: null`) | TR4-14 (SVG escritos en la prueba, que lo dice) | Implementado |
+| R4-15 | Líneas repetidas se unifican (`cortesUnificados`) | TR4-15 | Implementado |
+| R4-16 | `asignarCodigos` infiere el material (A-04): placa 1 → Blanco Nature 18, placa 2 → SINTÉTICO 18; pieza rotada → `rotada`; letra sin fila, medida que no coincide o dos materiales posibles → material `null` y aviso. Gabinete: «Blanco 18» | TR4-16 | Implementado |
+| R4-17 | `qrIdErp` da el mismo qrId que `defDesdeListadoErp`, con todos los códigos del listado | TR4-17: códigos del fixture; dos códigos que terminan igual en la misma placa; y un código de la placa 1 que termina igual que otro que está **solo en la placa 2** (`0001-01-M01-C01` y `9999-01-M01-C01`): los dos usan el código completo, y pasar solo los códigos de la placa daría otro qrId | Implementado |
+| R4-18 | `src/lib/cortes/` es puro: sin `react`, `three`, `next`, `node:*`, `DOMParser` ni `src/server/` | TR4-18 (prueba estática de imports, como PB-13) | Implementado |
+| R4-19 | `tramosContiguos` según A-24; nunca cambia los cortes | TR4-19: gabinete → `[]` (las dos verticales en x = 709,7 siguen siendo dos cortes; con tolerancia 3,5 también, porque una horizontal pasa por la unión); fixture → `[]`; escritos en la prueba: dos tramos que se tocan → 1 par, superpuestos → 1 par, que se tocan con un corte perpendicular que pasa de lado a lado → `[]` | Implementado |
+| R4-09 | `placaIdDe` y `leerPlacaId` según §5.1 (D-R4-4) | TR4-09: ida y vuelta; `null` para posición 0, 51, `01`, sin posición, mayúsculas y 63 caracteres | Implementado |
 
 ### C. Orden y estado (sesión R4-B)
 | Id | Requisito | Prueba | Estado |
@@ -793,6 +793,7 @@ Se suman a las consultas abiertas; numeración provisoria.
 - **Toques equivocados en el diagrama** (A-25): en celular las zonas de corte y de pieza compiten. Mitigación: marcar es reversible, la lista tiene siempre 44 px y R4-G lo prueba con el dedo.
 
 ## 14. Historial
+- **07/12/2026, sesión R4-A** (rama `r4-a`, desde `r4-seccion-de-cortes`): R4-09 a R4-19 pasan a Implementado (`src/lib/cortes/`, `tests/cortes/`, `tests/fixtures/cortes/`); R4-62 en verde sin editar sus pruebas. Sin cambios de texto en los requisitos ni en los contratos; sin base.
 - **04/12/2026, v0.2 aprobada por el equipo**, con tres correcciones de texto: (1) §6.4 sin «SQL común a PostgreSQL y SQL Server»; (2) A-27, ASUMIDO, el SVG de canto (sin `OCL_CUT`, alto ≤ 100 mm) se muestra como «Diagrama de canto: no es una placa» y no cuenta en el total, con `esDiagramaCanto` (§5.5), la forma `lectura: "canto"` (§5.6) y sus pruebas en R4-12 y R4-40; (3) A-23 aclara que con la pieza rotada se sigue mostrando L × A, sumado a R4-G y a R4-Q10.
 - **04/12/2026, v0.2:** revisión del equipo sobre la v0.1. Solo este documento.
   - **Decisiones del equipo (04/12):** D-R4-1, orden por nivel sin criterio de dirección, `orden-propuesto/1` (§3.1, §5.3, A-10); D-R4-2, medidas en la placa, check desde el diagrama y ancho completo (§3.3, §6.5, A-23, A-25); D-R4-3, `base` solo en `deshacer` y `reiniciar` (§3.4, §5.6, A-16); D-R4-4, `placaId` con sha256 y posición, `sheet_sha256` y `sheet_position` en `cut_event`, lectura memoizada por sha256 (§3.5, §5.1, §5.6, §6.4, A-13). ASUMIDO solo lo que depende de Casa Mueble: qué significa «vertical» (consulta 61).

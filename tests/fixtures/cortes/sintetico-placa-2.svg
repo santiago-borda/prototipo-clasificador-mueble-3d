@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- Generator: SketchUp, OpenCutList Extension, Version 7.1.0 -->
+<!-- FIXTURE SINTÉTICO: NO ES DATO REAL. Escrito a mano; no lo generó OpenCutList. -->
+<svg width="1000.0mm" height="500.0mm" viewBox="0 0 1000.0 500.0" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:serif="http://www.serif.com/" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:shaper="http://www.shapertools.com/namespaces/shaper">
+ <g id="OCL_BIN">
+  <rect x="0" y="0" width="1000.0" height="500.0" stroke="#0068ff" fill="none" />
+ </g>
+ <g id="OCL_PART">
+  <rect x="0.0" y="0.0" width="404.0" height="36.0" stroke="none" fill="#000000" id="OCL_PART___A" serif:id="OCL_PART___A" inkscape:label="OCL_PART___A" />
+  <text x="202.0" y="18.0" fill="#00ffff" font-family="monospace" font-size="18.0" text-anchor="middle" dominant-baseline="middle">A</text>
+  <rect x="0.0" y="40.0" width="404.0" height="36.0" stroke="none" fill="#000000" id="OCL_PART___A" serif:id="OCL_PART___A" inkscape:label="OCL_PART___A" />
+  <text x="202.0" y="58.0" fill="#00ffff" font-family="monospace" font-size="18.0" text-anchor="middle" dominant-baseline="middle">A</text>
+ </g>
+ <g id="OCL_CUT">
+  <line x1="0.0" y1="38.0" x2="406.0" y2="38.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+  <line x1="0.0" y1="78.0" x2="1000.0" y2="78.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+  <line x1="406.0" y1="0.0" x2="406.0" y2="78.0" stroke="#ff00ff" stroke-dasharray="5,5" />
+ </g>
+</svg>

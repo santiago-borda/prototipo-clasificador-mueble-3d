@@ -4,6 +4,7 @@
 
 import type { FurnitureDef, PieceType } from "@/data/types";
 import type { AssociationRun } from "@/engine/types";
+import type { EventoCorte, RefPlaca } from "@/lib/cortes/tipos";
 import type { EstadoTrabajo } from "@/lib/erp/estados";
 
 // --- Tipos ------------------------------------------------------------------------------------
@@ -134,6 +135,15 @@ export type ClaimResult =
   | { job: Job; outcome: "retry"; previous: { message: string } }
   | { job: Job; outcome: "existing" };
 
+/**
+ * R4 (docs/spec-r4-seccion-de-cortes.md §6.4): estado del diagrama de placas (`svgPlacas`) de un trabajo. Va aparte de
+ * `Job`, que no cambia. `sha256` es el de los bytes descargados (el zip entero o el SVG suelto). Nunca la URL (IE-15).
+ */
+export type JobSvg =
+  | { estado: "ausente" }
+  | { estado: "guardado"; sha256: string; nombre: string; version: number | null; mensaje: string | null }
+  | { estado: "error"; mensaje: string; sha256: string | null; nombre: string | null; version: number | null };
+
 // --- Repositorios ------------------------------------------------------------------------------
 
 export interface TenantRepository {
@@ -196,6 +206,28 @@ export interface JobRepository {
   findByEnvio(tenantId: string, envioUuid: string): Promise<Job | null>;
   /** El último trabajo del proyecto (por creación), opcionalmente solo con un estado. */
   latestForProject(tenantId: string, projectId: string, status?: EstadoTrabajo): Promise<Job | null>;
+  /**
+   * R4 §6.1: guarda el estado del SVG del trabajo; pisa lo que hubiera (la recepción lo llama siempre, también con
+   * `ausente`). Trabajo que no es de la carpintería o no existe: `ReferenciaDeOtroTenantError`.
+   */
+  setSvg(tenantId: string, jobId: string, svg: JobSvg): Promise<void>;
+  /** R4 §6.4: un trabajo sin estado de SVG (anterior a 0003) → `{ estado: "ausente" }`. Ajeno: `ReferenciaDeOtroTenantError`. */
+  getSvg(tenantId: string, jobId: string): Promise<JobSvg>;
+}
+
+/**
+ * R4 §6.4 (A-15, D-R4-4): checks de la sección de cortes, como eventos que solo se agregan. Una placa es
+ * (`sha256`, `posicion`) dentro de un trabajo; cada placa lleva su secuencia 1, 2, 3… sin huecos.
+ */
+export interface CutEventRepository {
+  /** Los eventos de la placa, por `seq`. Trabajo de otra carpintería: `[]`. */
+  list(tenantId: string, jobId: string, placa: RefPlaca): Promise<EventoCorte[]>;
+  /**
+   * Agrega con `seq` = `esperado` + 1, atómico. Lanza `SecuenciaDeCortesDesactualizadaError(actual)` si el último `seq`
+   * no es `esperado`. No reintenta: el reintento de `marcar`/`desmarcar` es del caso de uso (§5.6), porque cada vuelta
+   * vuelve a plegar los eventos. Trabajo ajeno o inexistente: `ReferenciaDeOtroTenantError`.
+   */
+  append(tenantId: string, jobId: string, placa: RefPlaca, esperado: number, ev: Omit<EventoCorte, "seq" | "placa">): Promise<EventoCorte>;
 }
 
 /**
@@ -253,6 +285,8 @@ export interface Persistence {
   almacen: Almacen;
   /** S3: metadatos de los archivos guardados en un `FileStore`. */
   files: FileRepository;
+  /** R4: checks de la sección de cortes. */
+  cutEvents: CutEventRepository;
   /** Libera las conexiones (la implementación en memoria no hace nada). */
   close(): Promise<void>;
 }
@@ -325,6 +359,17 @@ export class TrabajoSinCausaError extends Error {
   constructor() {
     super("Un trabajo con estado failed necesita un mensaje con la causa.");
     this.name = "TrabajoSinCausaError";
+  }
+}
+
+/**
+ * R4 §6.4 (A-16): otro evento se registró antes en la misma placa. `actual` es la última `seq` guardada: quien llama
+ * vuelve a leer y plegar (`marcar`/`desmarcar`) o responde 409 (`deshacer`/`reiniciar`).
+ */
+export class SecuenciaDeCortesDesactualizadaError extends Error {
+  constructor(readonly actual: number) {
+    super(`Otro evento se registró antes en esta placa: la secuencia va por ${actual}.`);
+    this.name = "SecuenciaDeCortesDesactualizadaError";
   }
 }
 

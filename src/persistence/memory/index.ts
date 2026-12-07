@@ -8,14 +8,17 @@ import {
   MuebleInvalidoError,
   QrDuplicadoError,
   ReferenciaDeOtroTenantError,
+  SecuenciaDeCortesDesactualizadaError,
   TenantInexistenteError,
   TrabajoSinCausaError,
   VersionInmutableError,
   type Almacen,
+  type CutEventRepository,
   type DesignVersionRef,
   type FileRepository,
   type FurnitureRepository,
   type JobRepository,
+  type JobSvg,
   type Persistence,
   type PersistenceDeps,
   type ProjectRepository,
@@ -43,6 +46,27 @@ import type {
   StoredFileRow,
   TenantRow,
 } from "../rows";
+import type { EventoCorte, TipoEvento } from "@/lib/cortes/tipos";
+
+/**
+ * R4 §6.4: una fila de `cut_event` (0003_cortes). Vive acá hasta que el repositorio SQL la pase a `rows.ts`, después
+ * de la parada U-esquema-cortes; mientras, la usa solo la memoria.
+ */
+interface CutEventFila {
+  tenant_id: string;
+  id: string;
+  job_id: string;
+  sheet_sha256: string;
+  sheet_position: number;
+  seq: number;
+  kind: string;
+  cut_id: string | null;
+  erp_user_id: string;
+  display_name: string | null;
+  occurred_at: Date;
+}
+
+const TIPOS_EVENTO: readonly TipoEvento[] = ["hecho", "deshecho", "reinicio"];
 
 interface Db {
   tenant: TenantRow[];
@@ -57,6 +81,7 @@ interface Db {
   job: JobRow[];
   file_content: FileContentRow[];
   stored_file: StoredFileRow[];
+  cut_event: CutEventFila[];
 }
 
 export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}): Persistence {
@@ -74,7 +99,13 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
     job: [],
     file_content: [],
     stored_file: [],
+    cut_event: [],
   };
+  /**
+   * R4 §6.4: las columnas svg_* de `job`, al costado de su fila (sin tocar `JobRow` hasta el repositorio SQL). Al
+   * borrarse la fila (`abandon`) se va con ella; un `claim` que la reintenta la conserva, como la columna en la base.
+   */
+  const svgDeJob = new WeakMap<JobRow, JobSvg>();
 
   const toTenant = (row: TenantRow): Tenant => ({ id: row.id, name: row.name, erpTenantId: row.erp_tenant_id, enabled: row.enabled });
 
@@ -289,7 +320,63 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
       }
       return ultimo ? toJob({ ...ultimo }) : null;
     },
+    async setSvg(tenantId, jobId, svg) {
+      svgDeJob.set(requireJob(tenantId, jobId), { ...svg });
+    },
+    async getSvg(tenantId, jobId) {
+      const svg = svgDeJob.get(requireJob(tenantId, jobId));
+      return svg ? { ...svg } : { estado: "ausente" };
+    },
   };
+
+  const cutEvents: CutEventRepository = {
+    async list(tenantId, jobId, placa) {
+      assertTenant(tenantId);
+      const id = idErp(jobId);
+      return db.cut_event
+        .filter((e) => e.tenant_id === tenantId && e.job_id === id && e.sheet_sha256 === placa.sha256 && e.sheet_position === placa.posicion)
+        .sort((x, y) => x.seq - y.seq)
+        .map(toEventoCorte);
+    },
+    // Sin `await` entre leer la última seq y agregar: en memoria el append es atómico (como cut_event_seq_uq en la base).
+    async append(tenantId, jobId, placa, esperado, ev) {
+      requireTenant(tenantId);
+      const job = requireJob(tenantId, jobId);
+      if (!TIPOS_EVENTO.includes(ev.tipo)) throw new Error("cut_event_kind_ck: tipo de evento desconocido.");
+      if ((ev.tipo === "reinicio") !== (ev.corteId === null)) throw new Error("cut_event_cut_id_ck: solo el reinicio va sin corte.");
+      const actual = Math.max(
+        0,
+        ...db.cut_event
+          .filter((e) => e.tenant_id === tenantId && e.job_id === job.id && e.sheet_sha256 === placa.sha256 && e.sheet_position === placa.posicion)
+          .map((e) => e.seq),
+      );
+      if (actual !== esperado) throw new SecuenciaDeCortesDesactualizadaError(actual);
+      const fila: CutEventFila = {
+        tenant_id: tenantId,
+        id: deps.newId(),
+        job_id: job.id,
+        sheet_sha256: placa.sha256,
+        sheet_position: placa.posicion,
+        seq: actual + 1,
+        kind: ev.tipo,
+        cut_id: ev.corteId,
+        erp_user_id: ev.erpUsuario,
+        display_name: ev.nombre,
+        occurred_at: new Date(ev.en),
+      };
+      db.cut_event.push(fila);
+      return toEventoCorte(fila);
+    },
+  };
+
+  /** El trabajo, solo si es de esa carpintería (id en minúsculas, IE-I17). */
+  function requireJob(tenantId: string, jobId: string): JobRow {
+    assertTenant(tenantId);
+    const id = idErp(jobId);
+    const row = db.job.find((j) => j.tenant_id === tenantId && j.id === id);
+    if (!row) throw new ReferenciaDeOtroTenantError("el trabajo");
+    return row;
+  }
 
   const almacen: Almacen = {
     async guardar(tenantId, sha256, datos) {
@@ -537,5 +624,17 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
     },
   };
 
-  return { tenants, furniture, qr, runs, projects, sessions, jobs, almacen, files, close: async () => {} };
+  return { tenants, furniture, qr, runs, projects, sessions, jobs, almacen, files, cutEvents, close: async () => {} };
+}
+
+function toEventoCorte(fila: CutEventFila): EventoCorte {
+  return {
+    placa: { sha256: fila.sheet_sha256, posicion: fila.sheet_position },
+    seq: fila.seq,
+    tipo: fila.kind as TipoEvento,
+    corteId: fila.cut_id,
+    erpUsuario: fila.erp_user_id,
+    nombre: fila.display_name,
+    en: fila.occurred_at.toISOString(),
+  };
 }

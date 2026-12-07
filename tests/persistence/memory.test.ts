@@ -2,9 +2,10 @@
 
 import { createMemoryPersistence } from "@/persistence/memory";
 import { persistenceContract } from "./contract";
-import { erpContract } from "./contractErp";
+import { cortesContract, erpContract } from "./contractErp";
 import { filesContract } from "./contractFiles";
 
 persistenceContract("memoria", async (overrides) => createMemoryPersistence(overrides));
 erpContract("memoria", async (overrides) => createMemoryPersistence(overrides));
 filesContract("memoria", async (overrides) => createMemoryPersistence(overrides));
+cortesContract("memoria", async (overrides) => createMemoryPersistence(overrides));

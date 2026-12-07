@@ -17,6 +17,7 @@ import {
   TrabajoSinCausaError,
   VersionInmutableError,
   type Almacen,
+  type CutEventRepository,
   type FileRepository,
   type FurnitureRepository,
   type JobRepository,
@@ -343,6 +344,23 @@ export function createSqlPersistence(db: Kysely<Database>, overrides: Partial<Pe
       if (status) query = query.where("status", "=", status);
       const row = await query.orderBy("created_at", "desc").orderBy("id", "desc").limit(1).executeTakeFirst();
       return row ? toJob(row) : null;
+    },
+    // R4-C: el SVG del trabajo en SQL se escribe después de la parada U-esquema-cortes (spec R4 §11).
+    async setSvg() {
+      throw new PendienteR4CError("jobs.setSvg");
+    },
+    async getSvg() {
+      throw new PendienteR4CError("jobs.getSvg");
+    },
+  };
+
+  // R4-C: el repositorio SQL de cut_event se escribe después de la parada U-esquema-cortes (spec R4 §11).
+  const cutEvents: CutEventRepository = {
+    async list() {
+      throw new PendienteR4CError("cutEvents.list");
+    },
+    async append() {
+      throw new PendienteR4CError("cutEvents.append");
     },
   };
 
@@ -686,5 +704,13 @@ export function createSqlPersistence(db: Kysely<Database>, overrides: Partial<Pe
     },
   };
 
-  return { tenants, furniture, qr, runs, projects, sessions, jobs, almacen, files, close: () => db.destroy() };
+  return { tenants, furniture, qr, runs, projects, sessions, jobs, almacen, files, cutEvents, close: () => db.destroy() };
+}
+
+/** Provisorio (R4-C, primera parte): lo que todavía no tiene implementación SQL. Se borra con el repositorio SQL. */
+class PendienteR4CError extends Error {
+  constructor(operacion: string) {
+    super(`${operacion}: sin implementación SQL todavía (R4-C, después de la parada U-esquema-cortes).`);
+    this.name = "PendienteR4CError";
+  }
 }

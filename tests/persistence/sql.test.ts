@@ -29,6 +29,8 @@ if (!TEST_DATABASE_URL) {
   persistenceContract("PostgreSQL", fabrica);
   erpContract("PostgreSQL", fabrica);
   filesContract("PostgreSQL", fabrica);
+  // R4-C: cortesContract (TR4-31 a TR4-33, contractErp.ts) se engancha acá con el repositorio SQL de cortes, después
+  // de la parada U-esquema-cortes. Hoy corre solo contra memoria.
 
   // Si una prueba falló antes de cerrar, su esquema se borra acá.
   afterAll(async () => {

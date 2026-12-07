@@ -2,7 +2,18 @@
 // (docs/spec-integracion-erp-minima.md v0.3). Igual que contract.ts: una sola batería contra memoria y PostgreSQL.
 
 import { describe, expect, it } from "vitest";
-import { ReferenciaDeOtroTenantError, TenantInexistenteError, TenantRequeridoError, TrabajoSinCausaError, type ClaimJob, type NewJob, type Persistence } from "@/persistence/ports";
+import {
+  ReferenciaDeOtroTenantError,
+  SecuenciaDeCortesDesactualizadaError,
+  TenantInexistenteError,
+  TenantRequeridoError,
+  TrabajoSinCausaError,
+  type ClaimJob,
+  type JobSvg,
+  type NewJob,
+  type Persistence,
+} from "@/persistence/ports";
+import type { EventoCorte, RefPlaca } from "@/lib/cortes/tipos";
 import type { PersistenceFactory } from "./contract";
 
 const T_A = "5e1a0000-0000-4000-8000-0000000c0001";
@@ -263,6 +274,210 @@ export function erpContract(label: string, factory: PersistenceFactory): void {
         leido[0] = 99;
         expect((await p.almacen.leer(a.id, SHA("c")))![0]).toBe(0);
         await expect(p.almacen.guardar("no-existe", SHA("e"), datos)).rejects.toThrow(TenantInexistenteError);
+      } finally {
+        await p.close();
+      }
+    });
+  });
+}
+
+// --- R4 (docs/spec-r4-seccion-de-cortes.md §6.4): eventos de corte y estado del SVG del trabajo --------------------
+// TR4-31 a TR4-33. Batería aparte para engancharla primero a memoria: la de PostgreSQL se engancha en sql.test.ts
+// cuando exista el repositorio SQL (después de la parada U-esquema-cortes).
+
+const PLACA_SHA = "c".repeat(64);
+const placa = (posicion: number, sha256 = PLACA_SHA): RefPlaca => ({ sha256, posicion });
+
+const hecho = (corteId: string, extra: Partial<Omit<EventoCorte, "seq" | "placa">> = {}): Omit<EventoCorte, "seq" | "placa"> => ({
+  tipo: "hecho",
+  corteId,
+  erpUsuario: "sub-ana",
+  nombre: "Ana",
+  en: "2026-12-07T14:05:00.000Z",
+  ...extra,
+});
+
+/** Dos carpinterías, cada una con un proyecto y un trabajo `success`. */
+async function conTrabajos(p: Persistence) {
+  const { a, b } = await conDos(p);
+  const pa = await p.projects.upsertErpProject(a.id, { erpProjectId: P_UUID, code: "P-1", name: "A", deliveryDate: null });
+  const pb = await p.projects.upsertErpProject(b.id, { erpProjectId: P_UUID, code: "P-1", name: "B", deliveryDate: null });
+  const ja = (await p.jobs.create(a.id, trabajo(pa, { id: "11111111-0000-4000-8000-0000000000c1" }))).job;
+  const jb = (await p.jobs.create(b.id, trabajo(pb, { id: "22222222-0000-4000-8000-0000000000c2" }))).job;
+  return { a, b, ja, jb };
+}
+
+export function cortesContract(label: string, factory: PersistenceFactory): void {
+  describe(`contrato de la sección de cortes: ${label}`, () => {
+    const abrir = () => factory({ now: reloj() });
+
+    it("TR4-31: append agrega con seq = esperado + 1 y list devuelve los eventos de la placa por seq, tal como se guardaron", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        expect(await p.cutEvents.list(a.id, ja.id, placa(1))).toEqual([]);
+        const uno = await p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("v:982.0:0.0-1200.0"));
+        expect(uno).toEqual({ placa: placa(1), seq: 1, ...hecho("v:982.0:0.0-1200.0") });
+        await p.cutEvents.append(a.id, ja.id, placa(1), 1, hecho("h:552.0:0.0-982.0", { erpUsuario: "sub-bruno", nombre: null, en: "2026-12-07T14:06:00.000Z" }));
+        await p.cutEvents.append(a.id, ja.id, placa(1), 2, { tipo: "deshecho", corteId: "h:552.0:0.0-982.0", erpUsuario: "sub-ana", nombre: "Ana", en: "2026-12-07T14:07:00.000Z" });
+        await p.cutEvents.append(a.id, ja.id, placa(1), 3, { tipo: "reinicio", corteId: null, erpUsuario: "sub-ana", nombre: null, en: "2026-12-07T14:08:00.000Z" });
+        const lista = await p.cutEvents.list(a.id, ja.id, placa(1));
+        expect(lista.map((e) => [e.seq, e.tipo, e.corteId, e.erpUsuario, e.nombre, e.en])).toEqual([
+          [1, "hecho", "v:982.0:0.0-1200.0", "sub-ana", "Ana", "2026-12-07T14:05:00.000Z"],
+          [2, "hecho", "h:552.0:0.0-982.0", "sub-bruno", null, "2026-12-07T14:06:00.000Z"],
+          [3, "deshecho", "h:552.0:0.0-982.0", "sub-ana", "Ana", "2026-12-07T14:07:00.000Z"],
+          [4, "reinicio", null, "sub-ana", null, "2026-12-07T14:08:00.000Z"],
+        ]);
+        expect(lista.every((e) => e.placa.sha256 === PLACA_SHA && e.placa.posicion === 1)).toBe(true);
+        expect(Object.keys(lista[0]).sort()).toEqual(["corteId", "en", "erpUsuario", "nombre", "placa", "seq", "tipo"]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-31: con un esperado que no es la última seq, append lanza SecuenciaDeCortesDesactualizadaError con la seq actual y no agrega nada", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        await p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("V1"));
+        for (const esperado of [0, 2, 7]) {
+          const error = await p.cutEvents.append(a.id, ja.id, placa(1), esperado, hecho("H1")).catch((e: unknown) => e);
+          expect(error).toBeInstanceOf(SecuenciaDeCortesDesactualizadaError);
+          expect((error as SecuenciaDeCortesDesactualizadaError).actual).toBe(1);
+        }
+        expect((await p.cutEvents.list(a.id, ja.id, placa(1))).map((e) => e.seq)).toEqual([1]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-31: dos append a la vez con el mismo esperado → uno solo pasa; el otro lanza SecuenciaDeCortesDesactualizadaError(1)", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        const [r1, r2] = await Promise.allSettled([
+          p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("V1")),
+          p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("H1", { erpUsuario: "sub-bruno" })),
+        ]);
+        const resultados = [r1, r2];
+        expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        const rechazo = resultados.find((r) => r.status === "rejected") as PromiseRejectedResult;
+        expect(rechazo.reason).toBeInstanceOf(SecuenciaDeCortesDesactualizadaError);
+        expect((rechazo.reason as SecuenciaDeCortesDesactualizadaError).actual).toBe(1);
+        expect(await p.cutEvents.list(a.id, ja.id, placa(1))).toHaveLength(1);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-31 (D-R4-4): el mismo sha256 en las posiciones 1 y 2 lleva dos secuencias independientes; otro sha256 en la posición 1, también", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        await p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("V1"));
+        await p.cutEvents.append(a.id, ja.id, placa(1), 1, hecho("H1"));
+        const otra = await p.cutEvents.append(a.id, ja.id, placa(2), 0, hecho("V2"));
+        expect(otra.seq).toBe(1);
+        const distinta = await p.cutEvents.append(a.id, ja.id, placa(1, "d".repeat(64)), 0, hecho("V3"));
+        expect(distinta.seq).toBe(1);
+        expect((await p.cutEvents.list(a.id, ja.id, placa(1))).map((e) => e.corteId)).toEqual(["V1", "H1"]);
+        expect((await p.cutEvents.list(a.id, ja.id, placa(2))).map((e) => [e.seq, e.corteId])).toEqual([[1, "V2"]]);
+        expect((await p.cutEvents.list(a.id, ja.id, placa(1, "d".repeat(64)))).map((e) => [e.seq, e.corteId])).toEqual([[1, "V3"]]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-31 (R4-35): un hecho o un deshecho sin corte, un reinicio con corte y un tipo desconocido no se guardan", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        await expect(p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("V1", { corteId: null }))).rejects.toThrow();
+        await expect(p.cutEvents.append(a.id, ja.id, placa(1), 0, { ...hecho("V1"), tipo: "deshecho", corteId: null })).rejects.toThrow();
+        await expect(p.cutEvents.append(a.id, ja.id, placa(1), 0, { ...hecho("V1"), tipo: "reinicio" })).rejects.toThrow();
+        await expect(p.cutEvents.append(a.id, ja.id, placa(1), 0, { ...hecho("V1"), tipo: "marcado" as EventoCorte["tipo"] })).rejects.toThrow();
+        expect(await p.cutEvents.list(a.id, ja.id, placa(1))).toEqual([]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-32 (R4-32): una carpintería no lista ni agrega eventos en el trabajo de otra", async () => {
+      const p = await abrir();
+      try {
+        const { a, b, ja, jb } = await conTrabajos(p);
+        await p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("V1"));
+        expect(await p.cutEvents.list(b.id, ja.id, placa(1))).toEqual([]);
+        await expect(p.cutEvents.append(b.id, ja.id, placa(1), 0, hecho("V1"))).rejects.toThrow(ReferenciaDeOtroTenantError);
+        await expect(p.cutEvents.append(a.id, jb.id, placa(1), 0, hecho("V1"))).rejects.toThrow(ReferenciaDeOtroTenantError);
+        await expect(p.cutEvents.append(a.id, "99999999-0000-4000-8000-000000000000", placa(1), 0, hecho("V1"))).rejects.toThrow(ReferenciaDeOtroTenantError);
+        await expect(p.cutEvents.append("no-existe", ja.id, placa(1), 0, hecho("V1"))).rejects.toThrow(TenantInexistenteError);
+        await expect(p.cutEvents.list("", ja.id, placa(1))).rejects.toThrow(TenantRequeridoError);
+        expect((await p.cutEvents.list(a.id, ja.id, placa(1))).map((e) => e.seq)).toEqual([1]);
+        expect(await p.cutEvents.list(b.id, jb.id, placa(1))).toEqual([]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-32: el trabajo se busca en minúsculas, como jobs.get (IE-I17)", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        await p.cutEvents.append(a.id, ja.id.toUpperCase(), placa(1), 0, hecho("V1"));
+        expect((await p.cutEvents.list(a.id, ja.id, placa(1))).map((e) => e.seq)).toEqual([1]);
+        expect((await p.cutEvents.list(a.id, ja.id.toUpperCase(), placa(1))).map((e) => e.seq)).toEqual([1]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-33 (R4-33): un trabajo sin setSvg (anterior a 0003) lee ausente; setSvg / getSvg ida y vuelta en las tres formas; la última gana", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        expect(await p.jobs.getSvg(a.id, ja.id)).toEqual({ estado: "ausente" });
+        const formas: JobSvg[] = [
+          { estado: "guardado", sha256: "e".repeat(64), nombre: "placas-p0142", version: 7, mensaje: null },
+          { estado: "guardado", sha256: "f".repeat(64), nombre: "placas", version: null, mensaje: "Diagrama de placas sin verificar: el ERP no mandó su sha256." },
+          { estado: "error", mensaje: "No se pudo descargar el diagrama de placas. Volvé a enviar el proyecto desde el ERP.", sha256: null, nombre: null, version: null },
+          { estado: "error", mensaje: "El diagrama de placas no coincide con su sha256. Volvé a enviar el proyecto desde el ERP.", sha256: "0".repeat(64), nombre: "placas", version: 2 },
+          { estado: "ausente" },
+        ];
+        for (const svg of formas) {
+          await p.jobs.setSvg(a.id, ja.id, svg);
+          expect(await p.jobs.getSvg(a.id, ja.id)).toEqual(svg);
+          expect(await p.jobs.getSvg(a.id, ja.id.toUpperCase())).toEqual(svg);
+        }
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-33: Job no cambia: jobs.get, findByEnvio y latestForProject dan lo mismo antes y después de setSvg", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        const antes = await p.jobs.get(a.id, ja.id);
+        await p.jobs.setSvg(a.id, ja.id, { estado: "guardado", sha256: "e".repeat(64), nombre: "placas", version: 1, mensaje: null });
+        expect(await p.jobs.get(a.id, ja.id)).toEqual(antes);
+        expect(await p.jobs.findByEnvio(a.id, ja.envioUuid)).toEqual(antes);
+        expect(await p.jobs.latestForProject(a.id, ja.projectId)).toEqual(antes);
+        expect(Object.keys(antes!).sort()).toEqual(["createdAt", "csv", "envioUuid", "id", "message", "model", "projectId", "status", "updatedAt"]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-33: setSvg y getSvg sobre el trabajo de otra carpintería (o inexistente) lanzan ReferenciaDeOtroTenantError y no tocan nada", async () => {
+      const p = await abrir();
+      try {
+        const { a, b, ja } = await conTrabajos(p);
+        const svg: JobSvg = { estado: "guardado", sha256: "e".repeat(64), nombre: "placas", version: 1, mensaje: null };
+        await expect(p.jobs.setSvg(b.id, ja.id, svg)).rejects.toThrow(ReferenciaDeOtroTenantError);
+        await expect(p.jobs.getSvg(b.id, ja.id)).rejects.toThrow(ReferenciaDeOtroTenantError);
+        await expect(p.jobs.setSvg(a.id, "99999999-0000-4000-8000-000000000000", svg)).rejects.toThrow(ReferenciaDeOtroTenantError);
+        expect(await p.jobs.getSvg(a.id, ja.id)).toEqual({ estado: "ausente" });
       } finally {
         await p.close();
       }

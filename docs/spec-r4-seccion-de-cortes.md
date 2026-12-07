@@ -1,11 +1,11 @@
 # Spec — R4: sección de cortes dentro del iframe del ERP
 
-Versión 0.2 · 04/12/2026 · Estado: **aprobada por el equipo el 04/12/2026** (con las tres correcciones del §14). Fase 1 (solo spec): no hay código, migraciones ni dependencias nuevas. Sobre la v0.1 (01/12) aplica **D-R4-1 a D-R4-4, decisiones del equipo confirmadas el 04/12** (§3), los 9 puntos abiertos de la revisión (§2.1) y los menores. Cambios en el §14.
+Versión 0.3 · 07/12/2026 · Estado: **v0.2 aprobada por el equipo el 04/12/2026** (con las tres correcciones del §14); la v0.3 suma **D-R4-5, decisión del equipo del 07/12**, y las enmiendas de texto de la revisión de R4-A y R4-B (§14). El estado del código está en el §10. Sobre la v0.1 (01/12) aplica **D-R4-1 a D-R4-4, decisiones del equipo confirmadas el 04/12** (§3), los 9 puntos abiertos de la revisión (§2.1) y los menores. Cambios en el §14.
 Rama: `r4-seccion-de-cortes` (desde `main`, `d29a7b1`). Sin push.
 Antecedentes: `docs/spec-esquema-pdf.md` §9 (supuesto provisorio de R4), `docs/spec-integracion-erp-minima.md` (v0.3 en esta rama; §12 e IE-I19 a IE-I22 solo en la rama local `test/svgplacas-tolerancia`, commit `5566d2a`, borrador v0.4), `docs/spec-s2-base-de-datos.md`, `docs/modelo-de-datos.md` (entidad 13 y regla 5), `docs/spec-importador-csv-envio.md`, spike `proto-csv-opencutlist` (`src/proto-csv/svg.ts`, `PlacaView.tsx`, `docs/spec-proto-csv-ocl.md` §4.4), fixture del gabinete `tests/fixtures/csv-ocl/gabinete/`.
 Maqueta: la describe el pedido del 01/12 (§1.2). El archivo no está en el repo (`docs/maquetas/` está vacía).
 
-> Regla de lectura: lo que no está confirmado por Casa Mueble se marca **ASUMIDO** (reversible) o **ABIERTO** (pregunta). **D-R4-1 a D-R4-4 son decisiones del equipo (04/12), no supuestos**; de ellas solo queda ASUMIDO lo que depende de Casa Mueble: qué significa «vertical» (consulta 61). Ningún número de esta spec sale de un mueble real salvo las medidas finales de C01 (980 × 550 mm, Blanco Nature 18 mm) y de C07 (gola 404 × 36 mm). Todo lo demás es del gabinete de prueba del equipo o del fixture sintético, y se dice cuál.
+> Regla de lectura: lo que no está confirmado por Casa Mueble se marca **ASUMIDO** (reversible) o **ABIERTO** (pregunta). **D-R4-1 a D-R4-4 (04/12) y D-R4-5 (07/12) son decisiones del equipo, no supuestos**; de ellas solo queda ASUMIDO lo que depende de Casa Mueble: qué significa «vertical» (consulta 61) y si el taller marca el refilado y con qué ancho (R4-Q8 y R4-Q4). Ningún número de esta spec sale de un mueble real salvo las medidas finales de C01 (980 × 550 mm, Blanco Nature 18 mm) y de C07 (gola 404 × 36 mm). Todo lo demás es del gabinete de prueba del equipo o del fixture sintético, y se dice cuál.
 
 ---
 
@@ -76,7 +76,7 @@ Leídas en el repo (`b1dd08b`) y medidas con un script descartable, fuera del re
 
 ### 3.2 Unidad del check (D-02)
 - Antes (modelo de datos, RP10, S6-D12): un check por pieza física por tablero, sin orden.
-- Maqueta y notas del 15/10 («un check por corte realizado», V7): un check por **corte** (línea de `OCL_CUT`); la pieza queda «cortada» cuando lo están todos los cortes que la delimitan (§5.4).
+- Maqueta y notas del 15/10 («un check por corte realizado», V7): un check por **corte** (línea de `OCL_CUT`); la pieza queda «cortada» cuando lo están todos los cortes que la delimitan, salvo los de borde (D-R4-5, §3.7 y §5.4).
 - **Resolución (ASUMIDO, reversible):** un check por corte. Lo que sigue sin confirmar es que cada línea del SVG sea un corte para el taller. La pieza cortada se **deriva** de los cortes; no se guarda aparte. Si Casa Mueble responde que quieren el check por pieza (consulta 37, CA-15), se cambia la UI: los eventos por corte siguen sirviendo.
 
 ### 3.3 Pedidos del 15/10 que faltaban (D-R4-2, decisión del equipo, 04/12)
@@ -98,11 +98,19 @@ A-23 (qué medida se escribe) y A-25 (cómo se reparte el toque entre corte y pi
 ### 3.6 Enlace a la ficha (D-07)
 El pedido dice «enlace a la ficha existente `/p/<qrId>`». Por H3 y H4, dentro del iframe el enlace va a `/erp/proyectos/{uuid}/visor/<qrId>`, que muestra la misma ficha. **ASUMIDO.** Alternativa descartada: abrir `/p/<qrId>` en otra pestaña (con un mueble del ERP da 404).
 
+### 3.7 Corte de borde (D-R4-5, decisión del equipo, 07/12)
+- Un corte paralelo a un borde de la placa es **de borde** (refilado) si ninguna pieza cae entre él y ese borde **y** está a no más de `holguraNivel1Mm` de ese borde (§5.4).
+- Se puede marcar, entra en el orden propuesto y cuenta en «N de M cortes», pero **no cuenta para que una pieza quede «cortada»**. En la lista se lee «Corte `<n>` · junto al borde» (§6.5).
+- Motivo: en el gabinete, `v:7.0` y `h:7.0` delimitan todas las piezas que dan a esos bordes; sin la regla, ninguna se tilda si no marcan el refilado.
+- **Solo el refilado.** El corte que separa el sobrante sigue contando: sin la condición de los `holguraNivel1Mm`, `v:809.5` del gabinete (a su derecha solo hay sobrante) sería de borde y la pieza A quedaría «cortada» sin haber hecho el corte que le da el ancho. El equipo eligió esta regla el 07/12 al detectarse la contradicción.
+- Regla geométrica sin números nuevos: usa `toleranciaContactoMm` y `holguraNivel1Mm` (A-11).
+- **ASUMIDO** hasta R4-Q8 y R4-Q4: que el taller no siempre marca el refilado y que el refilado no pasa de 30 mm.
+
 ---
 
 ## 4. Decisiones ASUMIDAS y preguntas abiertas
 
-Las filas que citan D-R4-1 a D-R4-4 aplican una decisión del equipo; el resto es ASUMIDO.
+Las filas que citan D-R4-1 a D-R4-5 aplican una decisión del equipo; el resto es ASUMIDO.
 
 | Id | Tema | Decisión (ASUMIDO salvo D-R4-x, reversible) | Alternativa | Se confirma con |
 |---|---|---|---|---|
@@ -133,6 +141,7 @@ Las filas que citan D-R4-1 a D-R4-4 aplican una decisión del equipo; el resto e
 | A-25 | Tocar el diagrama (D-R4-2) | Corte más cercano a ≤ 22 px del toque (zona de 44 px). Dentro de una pieza esa distancia baja a ¼ de su lado menor en pantalla si es menos de 22 px: sin ese límite, en un celular las zonas de los cortes taparían las piezas (en el gabinete a 360 px, una pieza de 400 mm mide 51 px de alto). Regla en §6.5 | Prioridad total del corte (piezas chicas imposibles de tocar); un botón de modo «marcar / ver pieza» | Prueba en celular (R4-G) |
 | A-26 | Dos `.svg` idénticos en el zip (D-R4-4) | Dos placas con checks propios (§3.5). Precisión ASUMIDA: si el zip trae dos entradas con el mismo nombre, se desempata por su orden en el zip | Rechazar el duplicado con aviso (descartada: perdería una placa a cortar) | R4-Q9 |
 | A-27 | SVG que no es una placa | Un SVG **sin `OCL_CUT` y con alto ≤ 100 mm** (`ALTO_MAX_CANTO_MM`) es un diagrama de tira de canto (el del gabinete mide 75000 × 22): se muestra como «Diagrama de canto: no es una placa», sin dibujo, checks ni mini-ficha, y **no cuenta en el total** del envío (ni placas ni cortes). Un SVG sin `OCL_CUT` y más alto sigue siendo una placa con el aviso de «mostrar cortes» | Mostrarlo como placa sin cortes; descartarlo sin aviso | R4-Q1 |
+| A-28 | Corte de borde (D-R4-5) | De borde = paralelo a un borde, sin piezas entre él y ese borde y a ≤ `holguraNivel1Mm` de ese borde (§5.4). No cuenta para dar una pieza por cortada. ASUMIDO: «entre él y ese borde» mira toda la placa de ese lado, no solo el tramo del corte; una pieza delimitada únicamente por cortes de borde no queda «cortada» | Que todo corte cuente; que también sea de borde el que separa el sobrante (descartada, §3.7) | R4-Q8 y R4-Q4 |
 
 Preguntas para Casa Mueble: §12.
 
@@ -268,6 +277,8 @@ export interface EstadoPlaca {
 export type EstrategiaOrden = (cortes: readonly CortePlaca[]) => string[];
 ```
 
+**`PiezaPlaca.indice`** cuenta **solo las piezas legibles**: 0, 1, 2… en orden de documento. Una forma ilegible (`piezasIlegibles`) no ocupa número.
+
 **`placaIdDe(ref)`** y **`leerPlacaId(texto): RefPlaca | null`** (en `placa.ts`, puras): `<sha256>-<posición>` y su inversa, que solo acepta `/^[0-9a-f]{64}-([1-9]|[1-4][0-9]|50)$/` (hasta 50 placas, A-09).
 
 **`corteIdDe(c)`** (en `placa.ts`): con `f(n) = n.toFixed(1)` (redondeo a 0,1 mm, como el SVG):
@@ -307,6 +318,9 @@ export function objetivoDeshacer(eventos: readonly EventoCorte[]): string | null
 - `tol` = `toleranciaContactoMm` (A-11). Un corte vertical delimita la pieza si su x está a ≤ `tol` de `p.x` o de `p.x + p.ancho` y su tramo en y cubre al menos la mitad del alto de la pieza (horizontal: lo mismo con y, `p.alto` y el ancho). Oblicuas: nunca. **ASUMIDO.**
 - `plegarEventos`: en orden de `seq`. `hecho` marca el corte si está sin hacer; **si ya estaba hecho se ignora y queda la primera marca** (quien lo cortó de verdad). `deshecho` desmarca (si no estaba hecho, se ignora). `reinicio` vacía. Después de un `deshecho` o un `reinicio`, el próximo `hecho` es una marca nueva. La API no guarda repetidos (§5.6); la regla hace que la función esté definida igual. Recibe los eventos de **una** placa: lanza `SecuenciaDeEventosInvalidaError` si las `seq` no son 1..n o si hay eventos de más de una `placa`.
 - Una pieza sin cortes que la delimiten nunca queda «cortada» (se muestra «sin cortes asociados» en la mini-ficha).
+- **Cortes de borde (D-R4-5, A-28):** `cortesDeBorde` devuelve los `corteId` de borde de una placa. Con `t` = `toleranciaContactoMm`, `h` = `holguraNivel1Mm` y una placa de `W` × `H`, un corte vertical en x = c es de borde si (c ≤ `h` y ninguna pieza tiene `p.x` < c − `t`) o (`W` − c ≤ `h` y ninguna tiene `p.x + p.ancho` > c + `t`). Uno horizontal, lo mismo con y, `p.alto` y `H`. Los límites son inclusivos. Oblicuas: nunca. Necesita **todas** las piezas de la placa.
+- `piezasCortadas` **excluye los cortes de borde**: una pieza queda «cortada» cuando tiene al menos un corte que la delimita y no es de borde, y todos esos están hechos. `cortesDePieza`, `siguienteCorte`, `objetivoDeshacer` y el contador no cambian.
+- En el gabinete son de borde `v:7.0:0.0-2070.0` y `h:7.0:10.0-2800.0`, y ningún otro (`v:809.5` y `h:1617.6` separan el sobrante, lejos del borde).
 - `objetivoDeshacer`: entre los cortes hechos en el estado plegado, el de la marca vigente con mayor `seq`. Un `hecho` repetido no cuenta: con V1 (1), H1 (2), V1 repetido (3), deshace H1.
 
 ### 5.5 Lector de XML y parser (`src/lib/cortes/xml.ts`, `placa.ts`, `codigos.ts`)
@@ -355,7 +369,7 @@ export function tramosContiguos(cortes: readonly CortePlaca[], tol: number): [st
   "avisos": []
 }
 ```
-Una placa ilegible: `{ placaId, posicion, nombre, lectura: "ilegible", mensaje }`. Un diagrama de canto (A-27): `{ placaId, posicion, nombre, lectura: "canto", anchoMm, altoMm, mensaje: "Diagrama de canto: no es una placa" }`, sin piezas, cortes, orden ni `cortesHechos`; el total del envío (placas y cortes) no lo cuenta, y su `placaId` en `GET …/cortes/{placaId}` o en el `POST` da 404 `no-es-placa`. Sin `OCL_CUT`: `cortes: null`, `orden: []` y el aviso «El SVG no trae las líneas de corte: exportalo con "mostrar cortes"». Con `tramosContiguos` no vacío, el aviso «Hay cortes alineados que se tocan: podrían ser un solo corte dibujado en partes» (A-24). `finalesMm` es [L, A, E] del CSV, o `null` sin código (A-23). `cortesHechos` permite el total del envío sin pedir el estado de cada placa. Solo números y textos: **el SVG crudo nunca se sirve ni se incrusta**.
+Una placa ilegible: `{ placaId, posicion, nombre, lectura: "ilegible", mensaje }`. Un diagrama de canto (A-27): `{ placaId, posicion, nombre, lectura: "canto", anchoMm, altoMm, mensaje: "Diagrama de canto: no es una placa" }`, sin piezas, cortes, orden ni `cortesHechos`; el total del envío (placas y cortes) no lo cuenta, y su `placaId` en `GET …/cortes/{placaId}` o en el `POST` da 404 `no-es-placa`. Sin `OCL_CUT`: `cortes: null`, `orden: []` y el aviso «El SVG no trae las líneas de corte: exportalo con "mostrar cortes"». Con `tramosContiguos` no vacío, el aviso «Hay cortes alineados que se tocan: podrían ser un solo corte dibujado en partes» (A-24). Con `piezasIlegibles` > 0, «N piezas del diagrama no se pudieron leer y no se muestran»; con `cortesUnificados` > 0, «N líneas repetidas se contaron como un solo corte» (N es esa cantidad). `finalesMm` es [L, A, E] del CSV, o `null` sin código (A-23). `cortesHechos` permite el total del envío sin pedir el estado de cada placa. Solo números y textos: **el SVG crudo nunca se sirve ni se incrusta**.
 
 Si el trabajo dice `guardado` pero el archivo no está en el almacén (p. ej. se cambió `FILE_STORE`), `svg` es `error` con «El diagrama de placas no está guardado. Volvé a enviar el proyecto desde el ERP.».
 
@@ -425,7 +439,7 @@ Se conservan: escala 1 unidad = 1 mm con `viewBox` `0 0 W H`; piezas `<path>` (s
 
 ### 6.4 Persistencia (migración `0003_cortes`, nueva; ninguna aplicada se edita)
 - `job` suma columnas **nulables**: `svg_status` (`varchar(40)`: `ausente`, `guardado`, `error`; `NULL` = trabajo anterior a `0003`, se lee como `ausente`), `svg_sha256` (`varchar(80)`), `svg_name` (`varchar(200)`), `svg_version` (`integer`), `svg_message` (`varchar(2000)`, acotado como el mensaje del trabajo, IC-I7). Nunca se guarda la URL ni su query (IE-15).
-- Tabla `cut_event`: `tenant_id` (no nulo), `id` (`varchar(64)`), `job_id`, `sheet_sha256` (`varchar(80)`, no nulo), `sheet_position` (`integer`, **no nulo**, 1-based; D-R4-4), `seq` (`integer`), `kind` (`varchar(40)`: `hecho`, `deshecho`, `reinicio`), `cut_id` (`varchar(80)`, nulo solo con `reinicio`), `erp_user_id` (`varchar(200)`), `display_name` (`varchar(60)`, nulo), `occurred_at` (fecha del motor). PK (`tenant_id`, `id`); FK `tenant_id` → `tenant`; FK (`tenant_id`, `job_id`) → `job` (`tenant_id`, `id`); único `cut_event_seq_uq` (`tenant_id`, `job_id`, `sheet_sha256`, `sheet_position`, `seq`); `CHECK` `cut_event_kind_ck`: `kind in ('hecho', 'deshecho', 'reinicio')` (el primero del esquema, con `addCheckConstraint` de Kysely). Mismas reglas que `0001` y `0002` (B2: `tenant_id` en toda tabla y FK). `down` borra la tabla y las columnas.
+- Tabla `cut_event`: `tenant_id` (no nulo), `id` (`varchar(64)`), `job_id`, `sheet_sha256` (`varchar(80)`, no nulo), `sheet_position` (`integer`, **no nulo**, 1-based; D-R4-4), `seq` (`integer`), `kind` (`varchar(40)`: `hecho`, `deshecho`, `reinicio`), `cut_id` (`varchar(80)`, nulo solo con `reinicio`), `erp_user_id` (`varchar(200)`), `display_name` (`varchar(60)`, nulo), `occurred_at` (fecha del motor). PK (`tenant_id`, `id`); FK `tenant_id` → `tenant`; FK (`tenant_id`, `job_id`) → `job` (`tenant_id`, `id`); único `cut_event_seq_uq` (`tenant_id`, `job_id`, `sheet_sha256`, `sheet_position`, `seq`); `CHECK` `cut_event_kind_ck`: `kind in ('hecho', 'deshecho', 'reinicio')` (el primero del esquema, con `addCheckConstraint` de Kysely); `CHECK` `cut_event_cut_id_ck`: `(kind = 'reinicio') = (cut_id is null)`, así un `hecho` o un `deshecho` sin corte no entra y un `reinicio` con corte tampoco. Mismas reglas que `0001` y `0002` (B2: `tenant_id` en toda tabla y FK). `down` borra la tabla y las columnas.
 - `ALL_TABLES` suma `cut_event` (`CUT_TABLES = ["cut_event"]`).
 - Puertos (`src/persistence/ports.ts`):
   ```ts
@@ -470,7 +484,7 @@ Se conservan: escala 1 unidad = 1 mm con `viewBox` `0 0 W H`; piezas `<path>` (s
       RegistroCortes (details/summary «Registro»)
     MiniFicha (hoja inferior en celular, tarjeta flotante en md+)
   ```
-- Texto de un corte (`textoCorte`, en `vista.ts`), sin «vertical» ni «horizontal» (D-R4-1): «Corte `<n>` · a `<x>` mm del borde izquierdo · largo `<l>` mm» (o «del borde superior» con la y); una oblicua, «Corte `<n>` · inclinado · largo `<l>` mm». Si es de nivel 1, suma «cruza toda la placa». `<n>` es la posición en el orden propuesto. Los bordes son los del dibujo.
+- Texto de un corte (`textoCorte`, en `vista.ts`), sin «vertical» ni «horizontal» (D-R4-1): «Corte `<n>` · a `<x>` mm del borde izquierdo · largo `<l>` mm» (o «del borde superior» con la y); una oblicua, «Corte `<n>` · inclinado · largo `<l>` mm». Si es de nivel 1, suma «cruza toda la placa». `<n>` es la posición en el orden propuesto. Los bordes son los del dibujo. Un corte de borde (D-R4-5) se lee solo «Corte `<n>` · junto al borde», sin distancia, largo ni «cruza toda la placa».
 - Colores (sin azul ni `sky`; R4-45): placa `fill-white stroke-slate-300`; pieza `fill-slate-100 stroke-slate-400`; pieza cortada `opacity-40` + tilde `✓` `fill-slate-600`; corte pendiente `stroke-slate-700`; **siguiente** `stroke-orange-500` más grueso; hecho `stroke-slate-300` punteado; check `accent-orange-600`; botones primarios `bg-orange-500 hover:bg-orange-600 text-white`; «Reiniciar» con borde `slate`. Con `tema` oscuro (IE-5): tarjeta `bg-slate-800 ring-slate-700`, texto `slate-100`, mismos acentos.
 - Rótulos: código completo en `≥ sm`, `shortCode` en `< sm` (dos `<text>` con `hidden sm:inline` / `sm:hidden`). Debajo del código, las **medidas** «980 × 550» (L × A finales, A-23; coma decimal si no son enteras). Sin código: la letra y la caja del SVG.
 - Tamaño de los rótulos, en mm del viewBox, con `c` = cantidad de caracteres:
@@ -582,6 +596,8 @@ Orden propuesto esperado: V1, H3, H1, H2, V2, V3, V4 (recalculado con la regla d
 
 Orden esperado: H2, V1, H1. Cortes por pieza: índice 0 = {H1, V1}; índice 1 = {H1, H2, V1}. Sirve además para el rótulo de una pieza angosta (gola).
 
+**Cortes de borde (D-R4-5):** ninguna de las dos placas tiene. Los cortes sin piezas de un lado (H2 y V4 en la placa 1; H2 y V1 en la placa 2) quedan a más de 30 mm de ese borde: separan el sobrante.
+
 **`sintetico-listado.csv`** — encabezado y formato del CSV del gabinete (`;`, UTF-8, «mm» con coma decimal). Filas: Blanco Nature 18: A C01 (980 × 550 × 18, cant. 1), B C90 (600 × 300 × 18, 1), C C91 (300 × 300 × 18, 1), D C92 (500 × 400 × 18, 1); SINTÉTICO 18: A C07 (404 × 36 × 18, cant. 2). Nombres «SINTÉTICO C01», etc. Sin canto.
 
 **`sintetico-placas.zip`** — no se commitea: lo arma la prueba con `crearZip` (`erp-simulado/zip.ts`) a partir de los dos SVG (como el zip del Olmo en el simulado). Para D-R4-4, otra prueba arma un zip con la placa 1 dos veces (`placa-1.svg` y `placa-2.svg`, mismos bytes).
@@ -596,7 +612,7 @@ Orden esperado: H2, V1, H1. Cortes por pieza: índice 0 = {H1, V1}; índice 1 = 
 - **Implementado:** código y prueba automática en verde en un worktree limpio, con `typecheck`, `lint` y `npm test` en verde (y la batería con `TEST_DATABASE_URL` si toca la base).
 - **Demostrado:** Implementado **y** evidencia manual guardada (captura con fecha) en un navegador o celular, contra el ERP simulado **declarado como simulado** o contra QA con aprobación. Para el parser, «Demostrado» exige además un SVG de **Casa Mueble** (hoy no hay: máximo Implementado).
 
-Al 07/12/2026, **R4-09 a R4-26 están Implementados** (R4-A: R4-09 a R4-19; R4-B: R4-20 a R4-26). Ninguno está Demostrado: no hay SVG de Casa Mueble. El resto está Planificado.
+Al 07/12/2026, **R4-09 a R4-24 y R4-62 están Implementados** (R4-A: R4-09 a R4-19 y R4-62; R4-B: R4-20 a R4-24). **R4-25 y R4-26 están En curso:** les falta D-R4-5. Ninguno está Demostrado: no hay SVG de Casa Mueble. El resto está Planificado.
 
 ### A. Recepción de `svgPlacas` (sesión R4-D)
 | Id | Requisito | Prueba | Estado |
@@ -630,8 +646,8 @@ Al 07/12/2026, **R4-09 a R4-26 están Implementados** (R4-A: R4-09 a R4-19; R4-B
 | R4-22 | Devuelve todos los `corteId`, sin repetir | TR4-22 | Implementado |
 | R4-23 | Se reemplaza en un solo lugar y tiene versión | TR4-23: `ordenarCortes === ordenPorNiveles` y `ORDEN_VERSION === "orden-propuesto/1"` | Implementado |
 | R4-24 | Cambiar la estrategia no cambia ningún `corteId` ni el estado plegado | TR4-24: con una estrategia inversa, mismos `corteId` y mismo `plegarEventos` | Implementado |
-| R4-25 | `cortesDePieza` según §5.4 | TR4-25: conjuntos del §9 | Implementado |
-| R4-26 | `plegarEventos`, `siguienteCorte`, `piezasCortadas`, `objetivoDeshacer` según §5.4 | TR4-26: marcar V1 y H1 en la placa 1 → A cortada; deshacer → H1; reinicio → vacío; seq con hueco → error; `hecho` de Ana y `hecho` repetido de Bruno → queda Ana con su hora; hecho, deshecho y hecho → queda la segunda marca; V1, H1 y V1 repetido → deshacer da H1 | Implementado |
+| R4-25 | `cortesDePieza` y `cortesDeBorde` según §5.4 (D-R4-5) | TR4-25: conjuntos del §9; cortes de borde: `v:7.0` y `h:7.0` en el gabinete (`v:809.5` y `h:1617.6` no), ninguno en las placas sintéticas; casos escritos: los cuatro bordes, 30 y 30,1 mm, pieza entre el corte y el borde, oblicua | En curso |
+| R4-26 | `plegarEventos`, `siguienteCorte`, `piezasCortadas`, `objetivoDeshacer` según §5.4 | TR4-26: marcar V1 y H1 en la placa 1 → A cortada; deshacer → H1; reinicio → vacío; seq con hueco → error; `hecho` de Ana y `hecho` repetido de Bruno → queda Ana con su hora; hecho, deshecho y hecho → queda la segunda marca; V1, H1 y V1 repetido → deshacer da H1; D-R4-5: en el gabinete, con los cortes que no son de borde de una pieza hechos queda cortada sin marcar el refilado; una pieza delimitada solo por cortes de borde no queda cortada | En curso |
 
 ### D. Persistencia (sesión R4-C)
 | Id | Requisito | Prueba | Estado |
@@ -641,7 +657,7 @@ Al 07/12/2026, **R4-09 a R4-26 están Implementados** (R4-A: R4-09 a R4-19; R4-B
 | R4-32 | Aislamiento por carpintería: listar con otra carpintería no trae nada; FK con otro `tenant_id` falla | TR4-32 | Planificado |
 | R4-33 | `setSvg` / `getSvg` ida y vuelta; trabajo anterior → `ausente`; `Job` sin cambios | TR4-33 | Planificado |
 | R4-34 | Clase de almacén `svg` (zip o `image/svg+xml`), con `svgMaxBytes`, y lectura por (`tenantId`, `svg_sha256`) (§6.4) | TR4-34 en `contractFiles.ts`: ida y vuelta en las dos formas; con otra carpintería, `null` | Planificado |
-| R4-35 | `cut_event.kind` solo admite `hecho`, `deshecho` y `reinicio` | TR4-35 en `migraciones.test.ts` (con base): un `insert` con otro valor falla por `cut_event_kind_ck`; uno sin `sheet_position` falla por no nulo | Planificado |
+| R4-35 | `cut_event.kind` solo admite `hecho`, `deshecho` y `reinicio`; `cut_id` es nulo solo en `reinicio` | TR4-35 en `migraciones.test.ts` (con base): un `insert` con otro valor falla por `cut_event_kind_ck`; uno sin `sheet_position` falla por no nulo; un `hecho` sin `cut_id` y un `reinicio` con `cut_id` fallan por `cut_event_cut_id_ck` | Planificado |
 
 ### E. API (sesión R4-E)
 | Id | Requisito | Prueba | Estado |
@@ -661,7 +677,7 @@ Al 07/12/2026, **R4-09 a R4-26 están Implementados** (R4-A: R4-09 a R4-19; R4-B
 | R4-45 | Sin clases `blue-*` ni `sky-*` en `src/components/erp/cortes/` ni en `src/lib/cortes/vista.ts` | TR4-45 (estática) | Planificado |
 | R4-46 | El SVG crudo nunca se incrusta (sin `dangerouslySetInnerHTML`, sin `<img src>` ni `<object>` del SVG) | TR4-46 (estática) | Planificado |
 | R4-47 | Rótulo completo / `Cxx` / letra / sin rótulo según §6.5, con el mínimo de cada ancho | TR4-47 (puras de `vista.ts`) | Planificado |
-| R4-48 | Marcar atenúa el corte y resalta el siguiente; pieza cortada atenuada con tilde; contador «N de M» | TR4-48 (render con datos del fixture) | Planificado |
+| R4-48 | Marcar atenúa el corte y resalta el siguiente; pieza cortada atenuada con tilde; contador «N de M». Los cortes de borde cuentan en «N de M», se leen «junto al borde» y no hacen falta para el tilde (D-R4-5) | TR4-48 (render con datos del fixture y, para D-R4-5, con los del gabinete: `v:809.5` y `h:409.5` marcados → A con tilde y contador «2 de 10») | Planificado |
 | R4-49 | Mini-ficha con «Ver ficha» → `/erp/proyectos/{uuid}/visor/{qrId}`; sin código, sin enlace | TR4-49 | Planificado |
 | R4-50 | «Sin SVG de placa»: con `ausente`, «Este envío no trae el diagrama de placas (SVG). El resto del proyecto funciona igual.»; con `error`, el mensaje; placa ilegible en su pestaña; el resto de `/erp` igual | TR4-50 | Planificado |
 | R4-51 | 409 (solo «Deshacer» y «Reiniciar») → la pantalla se actualiza y avisa según §6.5; 503 `ocupado` → «Reintentar» | TR4-51 | Planificado |
@@ -678,7 +694,7 @@ Al 07/12/2026, **R4-09 a R4-26 están Implementados** (R4-A: R4-09 a R4-19; R4-B
 |---|---|---|---|
 | R4-60 | `/p/<qrId>` no cambia | S2A PB-14 y PB-15 en verde; `git diff main -- src/app/p` vacío | Planificado |
 | R4-61 | Visor 3D e importador no cambian | Pruebas existentes en verde; `git diff main` vacío en `src/app/importar`, `src/app/prueba`, `src/importer`, `src/model`, `src/components/QrSheets.tsx` y en los componentes del visor | Planificado |
-| R4-62 | `defDesdeModeloErp` y `defDesdeListadoErp` dan la misma salida después del refactor de `qrIdErp` | Pruebas existentes de `tests/erp/visor.test.ts` e `importador-csv.visor.test.ts` sin cambios, en verde | Planificado |
+| R4-62 | `defDesdeModeloErp` y `defDesdeListadoErp` dan la misma salida después del refactor de `qrIdErp` | Pruebas existentes de `tests/erp/visor.test.ts` e `importador-csv.visor.test.ts` sin cambios, en verde | Implementado |
 | R4-63 | Sin dependencias nuevas | R5 de `tests/eval/runner.test.ts` sin cambios; `git diff main -- package.json package-lock.json` vacío | Planificado |
 
 ### Trazabilidad
@@ -694,6 +710,7 @@ Al 07/12/2026, **R4-09 a R4-26 están Implementados** (R4-A: R4-09 a R4-19; R4-B
 | Notas del 15/10: medidas, check en el diagrama, toda la pantalla (D-R4-2) | R4-55, R4-56, R4-57 |
 | Uso simultáneo (D-R4-3) | R4-31, R4-36, R4-51 |
 | Identidad de la placa (D-R4-4) | R4-09, R4-31, R4-35, R4-38, R4-40 |
+| Corte de borde (D-R4-5) | R4-25, R4-26, R4-48 |
 | Puntos 1 a 9 de la revisión | 1: R4-12 a R4-14 · 2: R4-17 · 3: R4-31, R4-40 · 4: R4-19 · 5: R4-26 · 6: R4-42 · 7: TIE-23m · 8: R4-34 · 9: R4-11 |
 | Menores de la revisión | TIE-23n, R4-35, R4-37, R4-38, R4-58 |
 | Enmienda IE-I19 a IE-I22 | R4-01 a R4-05, TIE-23 |
@@ -772,11 +789,11 @@ Se suman a las consultas abiertas; numeración provisoria.
 | R4-Q1 (76) | El campo `svgPlacas` del envío: ¿va al mismo nivel que `modelo` y `csv`? ¿Es solo la URL o un objeto con `url`, `nombre`, `version` y `sha256`? ¿Cómo se llaman los `.svg` dentro del zip? ¿El nombre dice el material? ¿El zip trae también los diagramas de las tiras de canto? | A-01 a A-06, A-27 |
 | R4-Q2 (58) | ¿Nos pueden mandar el CSV y el SVG de una placa real (de cualquiera de los dos muebles que ya nos mandaron) exportados con «mostrar cortes» activado? | A-02, A-11, A-24, «Demostrado» del parser |
 | R4-Q3 (61, ampliada) | Cuando dicen «primero los cortes verticales que cruzan toda la placa»: ¿«vertical» es como queda la placa en la sierra o como se ve en el dibujo de OpenCutList? Después de esos, ¿terminan una franja antes de pasar a la siguiente? ¿Quién define el orden? | D-01, D-R4-1, A-10 |
-| R4-Q4 (62) | ¿Qué espesor de sierra y qué refilado usan, y están configurados en OpenCutList? | A-11, A-12 |
+| R4-Q4 (62) | ¿Qué espesor de sierra y qué refilado usan, y están configurados en OpenCutList? | A-11, A-12, A-28 |
 | R4-Q5 (37) | ¿Desde qué dispositivo se marca? ¿Pueden marcar dos personas a la vez? ¿Hace falta saber quién fue? ¿El que corta tiene usuario del ERP? | A-14, A-16, A-17, A-25 |
 | R4-Q6 (35) | ¿Qué formato quiere Gabriel? ¿Hace falta imprimirlo? | A-22 |
 | R4-Q7 (36) | ¿Planilla por placa o por material? | A-21 |
-| R4-Q8 | Pidieron «un check por corte realizado»: ¿cada línea del diagrama es un corte para ustedes, incluido el refilado de los bordes? | D-02 |
+| R4-Q8 | Pidieron «un check por corte realizado»: ¿cada línea del diagrama es un corte para ustedes, incluido el refilado de los bordes? ¿Marcan el refilado de los bordes? ¿Cuenta para dar una pieza por cortada? | D-02, D-R4-5 |
 | R4-Q9 (nueva) | Si dos placas salen iguales, ¿OpenCutList manda un SVG por cada una o uno solo? | A-26 |
 | R4-Q10 (nueva) | Las medidas escritas sobre la placa, ¿las quieren finales (con el canto puesto) o las de corte (sin el canto)? Si la pieza está girada en la placa, ¿se escribe igual largo × ancho del listado o como se ve en el dibujo? | A-23 |
 
@@ -791,8 +808,10 @@ Se suman a las consultas abiertas; numeración provisoria.
 - **Un SVG para varias placas iguales** (R4-Q9): si OpenCutList o el ERP mandan uno solo, la segunda placa física no tendría checks propios. El SVG no trae cantidad; no se puede detectar sin la respuesta.
 - **Diagramas de canto en el zip:** OpenCutList también exporta un SVG por tira de canto (`diagrama-canto.svg`, 75000 × 22 mm, sin `OCL_CUT`). Si el ERP los incluye, se muestran como «Diagrama de canto: no es una placa» y no cuentan en el total (A-27, ASUMIDO por el alto ≤ 100 mm); se confirma con R4-Q1. Riesgo que queda: una placa real sin `OCL_CUT` y de ≤ 100 mm de alto (no existe en los tableros de 18 mm) se tomaría como canto.
 - **Toques equivocados en el diagrama** (A-25): en celular las zonas de corte y de pieza compiten. Mitigación: marcar es reversible, la lista tiene siempre 44 px y R4-G lo prueba con el dedo.
+- **Textos de medidas dentro del SVG:** la letra es «el único `<text>` dentro de la caja» y cualquier `transform` rechaza la placa. El gabinete se exportó sin medidas sobre las piezas y los PDF de Casa Mueble sí las muestran (algunas en vertical). Si el SVG real las trae, las piezas quedarían sin letra y la placa podría quedar `transform-no-soportado`. **Verificación (la hace el equipo, sin Casa Mueble):** reexportar el gabinete desde OpenCutList con las medidas visibles y pasarlo por `leerPlaca`. **Si falla, propuesta ASUMIDA:** un `transform` en un `<text>` no rechaza la placa (ese texto se ignora); con varios textos en una pieza, la letra es el único que no termina en «mm» ni es solo un número; sumar ese SVG al fixture. No bloquea.
 
 ## 14. Historial
+- **07/12/2026, v0.3** (solo este documento). **D-R4-5, decisión del equipo:** el corte de borde (refilado) no cuenta para dar una pieza por cortada (§3.7, §5.4, §6.5, §9, A-28, R4-25, R4-26, R4-48, R4-Q8). Al escribirla se vio que «sin piezas entre el corte y el borde» también tomaba `v:809.5` del gabinete; el equipo sumó la condición de estar a ≤ `holguraNivel1Mm` del borde. Además: `indice` cuenta solo las piezas legibles (§5.1); textos de aviso de piezas ilegibles y de cortes unificados (§5.6); `CHECK` `cut_event_cut_id_ck` (§6.4, R4-35); R4-62 pasa a Implementado; riesgo de los textos de medidas (§13). Las tres correcciones de la v0.2 ya estaban en el texto.
 - **07/12/2026, sesión R4-A** (rama `r4-a`, desde `r4-seccion-de-cortes`): R4-09 a R4-19 pasan a Implementado (`src/lib/cortes/`, `tests/cortes/`, `tests/fixtures/cortes/`); R4-62 en verde sin editar sus pruebas. Sin cambios de texto en los requisitos ni en los contratos; sin base.
 - **07/12/2026, sesión R4-B** (rama `r4-b`, desde `r4-seccion-de-cortes`): R4-20 a R4-26 pasan a Implementado (`src/lib/cortes/orden.ts` y `estado.ts`, `tests/cortes/`). El orden del gabinete del §5.3 se verificó a mano desde su SVG: coincide. Sin cambios de texto en los requisitos ni en los contratos; sin base.
 - **04/12/2026, v0.2 aprobada por el equipo**, con tres correcciones de texto: (1) §6.4 sin «SQL común a PostgreSQL y SQL Server»; (2) A-27, ASUMIDO, el SVG de canto (sin `OCL_CUT`, alto ≤ 100 mm) se muestra como «Diagrama de canto: no es una placa» y no cuenta en el total, con `esDiagramaCanto` (§5.5), la forma `lectura: "canto"` (§5.6) y sus pruebas en R4-12 y R4-40; (3) A-23 aclara que con la pieza rotada se sigue mostrando L × A, sumado a R4-G y a R4-Q10.

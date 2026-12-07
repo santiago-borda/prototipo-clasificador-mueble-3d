@@ -1,6 +1,6 @@
 # Spec — R4: sección de cortes dentro del iframe del ERP
 
-Versión 0.2 · 04/12/2026 · Estado: **propuesta, a aprobar por el equipo**. Fase 1 (solo spec): no hay código, migraciones ni dependencias nuevas. Sobre la v0.1 (01/12) aplica **D-R4-1 a D-R4-4, decisiones del equipo confirmadas el 04/12** (§3), los 9 puntos abiertos de la revisión (§2.1) y los menores. Cambios en el §14.
+Versión 0.2 · 04/12/2026 · Estado: **aprobada por el equipo el 04/12/2026** (con las tres correcciones del §14). Fase 1 (solo spec): no hay código, migraciones ni dependencias nuevas. Sobre la v0.1 (01/12) aplica **D-R4-1 a D-R4-4, decisiones del equipo confirmadas el 04/12** (§3), los 9 puntos abiertos de la revisión (§2.1) y los menores. Cambios en el §14.
 Rama: `r4-seccion-de-cortes` (desde `main`, `d29a7b1`). Sin push.
 Antecedentes: `docs/spec-esquema-pdf.md` §9 (supuesto provisorio de R4), `docs/spec-integracion-erp-minima.md` (v0.3 en esta rama; §12 e IE-I19 a IE-I22 solo en la rama local `test/svgplacas-tolerancia`, commit `5566d2a`, borrador v0.4), `docs/spec-s2-base-de-datos.md`, `docs/modelo-de-datos.md` (entidad 13 y regla 5), `docs/spec-importador-csv-envio.md`, spike `proto-csv-opencutlist` (`src/proto-csv/svg.ts`, `PlacaView.tsx`, `docs/spec-proto-csv-ocl.md` §4.4), fixture del gabinete `tests/fixtures/csv-ocl/gabinete/`.
 Maqueta: la describe el pedido del 01/12 (§1.2). El archivo no está en el repo (`docs/maquetas/` está vacía).
@@ -128,10 +128,11 @@ Las filas que citan D-R4-1 a D-R4-4 aplican una decisión del equipo; el resto e
 | A-20 | Cómo se lee el SVG | Lector de XML acotado, escrito a mano, puro, en `src/lib/cortes/` (§6.3, opción 2). Corre en el servidor | Ver §6.3 | Decisión del equipo |
 | A-21 | Planilla por placa o por material | Una pestaña por placa (como el SVG), con un total por envío arriba | Agrupar por material | Consulta 36 |
 | A-22 | Formato para Gabriel | El de la maqueta; no hay versión impresa | Planilla imprimible | Consulta 35 |
-| A-23 | Medidas sobre la placa (D-R4-2) | Las **finales** del CSV, L × A, sin reordenar («se usa Finales», 20/10), las mismas de la ficha. Sin código: la caja del SVG con un decimal. La mini-ficha suma «En la placa: …» con la caja del SVG, que es la medida de corte (cruda: descuenta el canto; en el gabinete, C03 mide 800 final y 799,56 en la placa) | Mostrar la medida de corte en el dibujo | R4-Q10 |
+| A-23 | Medidas sobre la placa (D-R4-2) | Las **finales** del CSV, L × A, sin reordenar («se usa Finales», 20/10), las mismas de la ficha. Sin código: la caja del SVG con un decimal. La mini-ficha suma «En la placa: …» con la caja del SVG, que es la medida de corte (cruda: descuenta el canto; en el gabinete, C03 mide 800 final y 799,56 en la placa). Con la pieza **rotada** en la placa (`rotada: true`) se sigue mostrando L × A tal como dice el CSV, sin invertirlas para que coincidan con el dibujo: es la misma medida de la ficha y de la etiqueta | Mostrar la medida de corte en el dibujo | R4-Q10 |
 | A-24 | Cortes partidos en tramos | No se unifican: no pasa en el gabinete (V2). Si dos tramos colineales se tocan o se superponen a ±`toleranciaPiezaMm` y ningún corte perpendicular pasa de lado a lado por la unión, la placa lleva un aviso; siguen siendo dos checks | Unificarlos en un solo corte | Primer SVG de Casa Mueble (consulta 58) |
 | A-25 | Tocar el diagrama (D-R4-2) | Corte más cercano a ≤ 22 px del toque (zona de 44 px). Dentro de una pieza esa distancia baja a ¼ de su lado menor en pantalla si es menos de 22 px: sin ese límite, en un celular las zonas de los cortes taparían las piezas (en el gabinete a 360 px, una pieza de 400 mm mide 51 px de alto). Regla en §6.5 | Prioridad total del corte (piezas chicas imposibles de tocar); un botón de modo «marcar / ver pieza» | Prueba en celular (R4-G) |
 | A-26 | Dos `.svg` idénticos en el zip (D-R4-4) | Dos placas con checks propios (§3.5). Precisión ASUMIDA: si el zip trae dos entradas con el mismo nombre, se desempata por su orden en el zip | Rechazar el duplicado con aviso (descartada: perdería una placa a cortar) | R4-Q9 |
+| A-27 | SVG que no es una placa | Un SVG **sin `OCL_CUT` y con alto ≤ 100 mm** (`ALTO_MAX_CANTO_MM`) es un diagrama de tira de canto (el del gabinete mide 75000 × 22): se muestra como «Diagrama de canto: no es una placa», sin dibujo, checks ni mini-ficha, y **no cuenta en el total** del envío (ni placas ni cortes). Un SVG sin `OCL_CUT` y más alto sigue siendo una placa con el aviso de «mostrar cortes» | Mostrarlo como placa sin cortes; descartarlo sin aviso | R4-Q1 |
 
 Preguntas para Casa Mueble: §12.
 
@@ -319,6 +320,9 @@ export function leerPlaca(bytes: Uint8Array, p?: ParametrosPlaca, perfil?: typeo
 
 export function asignarCodigos(lectura: Extract<LecturaPlaca, { ok: true }>, filas: readonly FilaParaPlaca[], tol: number): AsignacionPlaca;
 export function filasParaPlaca(piezas: readonly CsvPiece[]): FilaParaPlaca[]; // de src/lib/csv-ocl/parse.ts
+/** Diagrama de tira de canto, no una placa (A-27): sin OCL_CUT y alto ≤ ALTO_MAX_CANTO_MM. En placa.ts. */
+export const ALTO_MAX_CANTO_MM = 100;
+export function esDiagramaCanto(lectura: Extract<LecturaPlaca, { ok: true }>): boolean;
 /** Pares de tramos colineales que podrían ser un solo corte partido (A-24). En placa.ts; no cambia los cortes. */
 export function tramosContiguos(cortes: readonly CortePlaca[], tol: number): [string, string][];
 ```
@@ -351,7 +355,7 @@ export function tramosContiguos(cortes: readonly CortePlaca[], tol: number): [st
   "avisos": []
 }
 ```
-Una placa ilegible: `{ placaId, posicion, nombre, lectura: "ilegible", mensaje }`. Sin `OCL_CUT`: `cortes: null`, `orden: []` y el aviso «El SVG no trae las líneas de corte: exportalo con "mostrar cortes"». Con `tramosContiguos` no vacío, el aviso «Hay cortes alineados que se tocan: podrían ser un solo corte dibujado en partes» (A-24). `finalesMm` es [L, A, E] del CSV, o `null` sin código (A-23). `cortesHechos` permite el total del envío sin pedir el estado de cada placa. Solo números y textos: **el SVG crudo nunca se sirve ni se incrusta**.
+Una placa ilegible: `{ placaId, posicion, nombre, lectura: "ilegible", mensaje }`. Un diagrama de canto (A-27): `{ placaId, posicion, nombre, lectura: "canto", anchoMm, altoMm, mensaje: "Diagrama de canto: no es una placa" }`, sin piezas, cortes, orden ni `cortesHechos`; el total del envío (placas y cortes) no lo cuenta, y su `placaId` en `GET …/cortes/{placaId}` o en el `POST` da 404 `no-es-placa`. Sin `OCL_CUT`: `cortes: null`, `orden: []` y el aviso «El SVG no trae las líneas de corte: exportalo con "mostrar cortes"». Con `tramosContiguos` no vacío, el aviso «Hay cortes alineados que se tocan: podrían ser un solo corte dibujado en partes» (A-24). `finalesMm` es [L, A, E] del CSV, o `null` sin código (A-23). `cortesHechos` permite el total del envío sin pedir el estado de cada placa. Solo números y textos: **el SVG crudo nunca se sirve ni se incrusta**.
 
 Si el trabajo dice `guardado` pero el archivo no está en el almacén (p. ej. se cambió `FILE_STORE`), `svg` es `error` con «El diagrama de placas no está guardado. Volvé a enviar el proyecto desde el ERP.».
 
@@ -382,6 +386,7 @@ Si el trabajo dice `guardado` pero el archivo no está en el almacén (p. ej. se
 - 400: acción desconocida, `trabajoUuid` que no es un UUID, `corteId` ausente en `marcar`/`desmarcar`, `corteId` que no es de la placa, `base` ausente o que no es un entero ≥ 0 en `deshacer`/`reiniciar`, `nombre` de más de 60 caracteres (se recorta el espacio y se quitan los caracteres de control antes de medir).
 - 404 `{ "error": "envio-nuevo" }`: `trabajoUuid` ya no es el último trabajo `success` del proyecto. Se comprueba **antes** que la placa. Hace falta el campo: un envío nuevo puede traer el mismo `.svg` y el `placaId` sería igual, con lo que un check hecho mirando el envío viejo caería en el nuevo sin aviso.
 - 404 `{ "error": "no-encontrado" }`: la placa no está en ese trabajo, o `leerPlacaId` da `null`. La placa existe si el `.svg` de esa **posición** tiene ese sha256: un sha256 correcto con otra posición da 404, salvo que en esa posición haya un `.svg` idéntico.
+- 404 `{ "error": "no-es-placa" }`: el `.svg` de esa posición es un diagrama de canto (A-27). Lo mismo en `GET …/cortes/{placaId}`.
 - 409 `{ "error": "desactualizado", "estado": … }` si `base` ≠ `seq` actual (solo `deshacer` y `reiniciar`); 409 `{ "error": "nada-que-deshacer", "estado": … }`. Se comprueba primero `desactualizado`.
 - El `sub` sale de la sesión; un `erpUsuario` en el cuerpo se ignora.
 
@@ -420,7 +425,7 @@ Se conservan: escala 1 unidad = 1 mm con `viewBox` `0 0 W H`; piezas `<path>` (s
 
 ### 6.4 Persistencia (migración `0003_cortes`, nueva; ninguna aplicada se edita)
 - `job` suma columnas **nulables**: `svg_status` (`varchar(40)`: `ausente`, `guardado`, `error`; `NULL` = trabajo anterior a `0003`, se lee como `ausente`), `svg_sha256` (`varchar(80)`), `svg_name` (`varchar(200)`), `svg_version` (`integer`), `svg_message` (`varchar(2000)`, acotado como el mensaje del trabajo, IC-I7). Nunca se guarda la URL ni su query (IE-15).
-- Tabla `cut_event`: `tenant_id` (no nulo), `id` (`varchar(64)`), `job_id`, `sheet_sha256` (`varchar(80)`, no nulo), `sheet_position` (`integer`, **no nulo**, 1-based; D-R4-4), `seq` (`integer`), `kind` (`varchar(40)`: `hecho`, `deshecho`, `reinicio`), `cut_id` (`varchar(80)`, nulo solo con `reinicio`), `erp_user_id` (`varchar(200)`), `display_name` (`varchar(60)`, nulo), `occurred_at` (fecha del motor). PK (`tenant_id`, `id`); FK `tenant_id` → `tenant`; FK (`tenant_id`, `job_id`) → `job` (`tenant_id`, `id`); único `cut_event_seq_uq` (`tenant_id`, `job_id`, `sheet_sha256`, `sheet_position`, `seq`); `CHECK` `cut_event_kind_ck`: `kind in ('hecho', 'deshecho', 'reinicio')` (el primero del esquema: SQL común a PostgreSQL y SQL Server, con `addCheckConstraint` de Kysely). Mismas reglas que `0001` y `0002` (B2: `tenant_id` en toda tabla y FK). `down` borra la tabla y las columnas.
+- Tabla `cut_event`: `tenant_id` (no nulo), `id` (`varchar(64)`), `job_id`, `sheet_sha256` (`varchar(80)`, no nulo), `sheet_position` (`integer`, **no nulo**, 1-based; D-R4-4), `seq` (`integer`), `kind` (`varchar(40)`: `hecho`, `deshecho`, `reinicio`), `cut_id` (`varchar(80)`, nulo solo con `reinicio`), `erp_user_id` (`varchar(200)`), `display_name` (`varchar(60)`, nulo), `occurred_at` (fecha del motor). PK (`tenant_id`, `id`); FK `tenant_id` → `tenant`; FK (`tenant_id`, `job_id`) → `job` (`tenant_id`, `id`); único `cut_event_seq_uq` (`tenant_id`, `job_id`, `sheet_sha256`, `sheet_position`, `seq`); `CHECK` `cut_event_kind_ck`: `kind in ('hecho', 'deshecho', 'reinicio')` (el primero del esquema, con `addCheckConstraint` de Kysely). Mismas reglas que `0001` y `0002` (B2: `tenant_id` en toda tabla y FK). `down` borra la tabla y las columnas.
 - `ALL_TABLES` suma `cut_event` (`CUT_TABLES = ["cut_event"]`).
 - Puertos (`src/persistence/ports.ts`):
   ```ts
@@ -607,7 +612,7 @@ Al 04/12/2026 **todos los requisitos están Planificados.**
 |---|---|---|---|
 | R4-10 | `leerXmlAcotado` acepta el subconjunto de §6.3 y rechaza lo demás con su motivo | TR4-10: DOCTYPE con `[`, `<!ENTITY`, `&foo;`, CDATA, `<?php`, etiquetas sin cerrar, atributo repetido, profundidad 65, 20.001 elementos | Planificado |
 | R4-11 | Mismo árbol que `DOMParser` de jsdom en los SVG del gabinete y del fixture | TR4-11: nombres, atributos y texto, nodo por nodo, con la normalización de §6.3; más un caso escrito en la prueba con contenido mixto, un comentario en medio del texto, `\r\n` y un salto de línea dentro de un atributo | Planificado |
-| R4-12 | `leerPlaca` en el gabinete: 2800 × 2070; 4 piezas con letras A, B, C, C; 10 cortes; suma 11,317 m ± 0,001; niveles 3 / 4 / 3 (V5). `diagrama-canto.svg`: 75000 × 22, 10 piezas `<rect>` con su letra y `cortes: null` | TR4-12 | Planificado |
+| R4-12 | `leerPlaca` en el gabinete: 2800 × 2070; 4 piezas con letras A, B, C, C; 10 cortes; suma 11,317 m ± 0,001; niveles 3 / 4 / 3 (V5). `diagrama-canto.svg`: 75000 × 22, 10 piezas `<rect>` con su letra y `cortes: null`; `esDiagramaCanto` (A-27): `true` en `diagrama-canto.svg`, `false` en el gabinete, y en SVG escritos en la prueba `true` con alto 100 y `false` con alto 100,1 o con `OCL_CUT` | TR4-12 | Planificado |
 | R4-13 | `leerPlaca` en el fixture: medidas, piezas, `corteId` y niveles de las tablas del §9 | TR4-13 | Planificado |
 | R4-14 | Rechazos: escala distinta, sin `OCL_PART` exacto (un SVG que solo tiene `OCL_PART___A` da `sin-piezas`), `transform`, curvas (pieza ilegible), sin `OCL_CUT` (`cortes: null`) | TR4-14 (SVG escritos en la prueba, que lo dice) | Planificado |
 | R4-15 | Líneas repetidas se unifican (`cortesUnificados`) | TR4-15 | Planificado |
@@ -641,7 +646,7 @@ Al 04/12/2026 **todos los requisitos están Planificados.**
 ### E. API (sesión R4-E)
 | Id | Requisito | Prueba | Estado |
 |---|---|---|---|
-| R4-40 | `GET …/cortes` según §5.6 (ausente, error, guardado; archivo que no está en el almacén; placa ilegible; sin `OCL_CUT`; aviso de tramos) | TR4-40; con la placa 1 dos veces en el zip, dos placas con `placaId` `…-1` y `…-2` y checks independientes; el orden de posiciones es el binario de nombres aunque el zip los traiga en otro; `.svg` suelto → `…-1` | Planificado |
+| R4-40 | `GET …/cortes` según §5.6 (ausente, error, guardado; archivo que no está en el almacén; placa ilegible; sin `OCL_CUT`; aviso de tramos) | TR4-40; con la placa 1 dos veces en el zip, dos placas con `placaId` `…-1` y `…-2` y checks independientes; el orden de posiciones es el binario de nombres aunque el zip los traiga en otro; `.svg` suelto → `…-1`; A-27: con el gabinete y `diagrama-canto.svg` en el zip, el canto sale con `lectura: "canto"` y su mensaje, el total del envío cuenta 1 placa y 10 cortes, y su `placaId` da 404 `no-es-placa` en el GET de la placa y en el `POST` | Planificado |
 | R4-41 | `GET …/cortes/{placaId}` y `POST …/eventos` según §5.6, con todos los códigos de error; se puede marcar cualquier corte en cualquier orden | TR4-41; `base` ausente: 200 en `marcar` y `desmarcar`, 400 en `deshacer` y `reiniciar` | Planificado |
 | R4-42 | 401 sin sesión; 404 de otra carpintería igual que «sin enviar»; 403 `Origin` ajeno en el POST | TR4-42 | Planificado |
 | R4-43 | El `sub` sale de la sesión; el de un cuerpo se ignora; el `sub` completo no sale en ninguna respuesta | TR4-43 | Planificado |
@@ -753,7 +758,7 @@ Orden: A, B y C son independientes entre sí (en cualquier orden). D necesita C.
 
 ### Sesión R4-G — Demostración (la hace una persona, no Claude Code)
 - `npm run erp:simulado` y `ERP_MODO=simulado ERP_WEB_ORIGEN=http://localhost:4010 npm run dev`; anfitrión por `localhost` y, para el celular, por la red local (`dev:lan`).
-- Recorrido con capturas fechadas: enviar con SVG → «Ver cortes» → placa 1 y 2 → medidas visibles en las piezas → marcar V1 desde la lista y H1 tocando la línea en la placa (A atenuada con tilde) → tocar la pieza: mini-ficha → «Ver ficha» → volver → «Deshacer» → «Reiniciar» → dos pestañas marcando cortes distintos (quedan los dos, sin error) → «Deshacer» en la pestaña desactualizada (409 y aviso) → enviar de nuevo con la pantalla abierta y marcar («Llegó un envío nuevo») → «Enviar sin SVG» (mensaje) → tema oscuro → 360 px.
+- Recorrido con capturas fechadas: enviar con SVG → «Ver cortes» → placa 1 y 2 → medidas visibles en las piezas, también en una pieza rotada (dice L × A del CSV aunque el dibujo esté girado, A-23) → marcar V1 desde la lista y H1 tocando la línea en la placa (A atenuada con tilde) → tocar la pieza: mini-ficha → «Ver ficha» → volver → «Deshacer» → «Reiniciar» → dos pestañas marcando cortes distintos (quedan los dos, sin error) → «Deshacer» en la pestaña desactualizada (409 y aviso) → enviar de nuevo con la pantalla abierta y marcar («Llegó un envío nuevo») → «Enviar sin SVG» (mensaje) → tema oscuro → 360 px.
 - **Qué mirar del toque (A-25):** con el dedo, en un celular de 360 px, si los cortes se aciertan y las piezas se pueden abrir. Si no, se ajusta `RADIO_TOQUE_PX` o la fracción de ¼.
 - **Terminado:** R4-53 y R4-54 pasan a Demostrado (contra el ERP simulado, **declarado como simulado**).
 
@@ -764,7 +769,7 @@ Se suman a las consultas abiertas; numeración provisoria.
 
 | Id | Pregunta | Afecta |
 |---|---|---|
-| R4-Q1 (76) | El campo `svgPlacas` del envío: ¿va al mismo nivel que `modelo` y `csv`? ¿Es solo la URL o un objeto con `url`, `nombre`, `version` y `sha256`? ¿Cómo se llaman los `.svg` dentro del zip? ¿El nombre dice el material? ¿El zip trae también los diagramas de las tiras de canto? | A-01 a A-06 |
+| R4-Q1 (76) | El campo `svgPlacas` del envío: ¿va al mismo nivel que `modelo` y `csv`? ¿Es solo la URL o un objeto con `url`, `nombre`, `version` y `sha256`? ¿Cómo se llaman los `.svg` dentro del zip? ¿El nombre dice el material? ¿El zip trae también los diagramas de las tiras de canto? | A-01 a A-06, A-27 |
 | R4-Q2 (58) | ¿Nos pueden mandar el CSV y el SVG de una placa real (de cualquiera de los dos muebles que ya nos mandaron) exportados con «mostrar cortes» activado? | A-02, A-11, A-24, «Demostrado» del parser |
 | R4-Q3 (61, ampliada) | Cuando dicen «primero los cortes verticales que cruzan toda la placa»: ¿«vertical» es como queda la placa en la sierra o como se ve en el dibujo de OpenCutList? Después de esos, ¿terminan una franja antes de pasar a la siguiente? ¿Quién define el orden? | D-01, D-R4-1, A-10 |
 | R4-Q4 (62) | ¿Qué espesor de sierra y qué refilado usan, y están configurados en OpenCutList? | A-11, A-12 |
@@ -773,7 +778,7 @@ Se suman a las consultas abiertas; numeración provisoria.
 | R4-Q7 (36) | ¿Planilla por placa o por material? | A-21 |
 | R4-Q8 | Pidieron «un check por corte realizado»: ¿cada línea del diagrama es un corte para ustedes, incluido el refilado de los bordes? | D-02 |
 | R4-Q9 (nueva) | Si dos placas salen iguales, ¿OpenCutList manda un SVG por cada una o uno solo? | A-26 |
-| R4-Q10 (nueva) | Las medidas escritas sobre la placa, ¿las quieren finales (con el canto puesto) o las de corte (sin el canto)? | A-23 |
+| R4-Q10 (nueva) | Las medidas escritas sobre la placa, ¿las quieren finales (con el canto puesto) o las de corte (sin el canto)? Si la pieza está girada en la placa, ¿se escribe igual largo × ancho del listado o como se ve en el dibujo? | A-23 |
 
 ---
 
@@ -784,10 +789,11 @@ Se suman a las consultas abiertas; numeración provisoria.
 - **Cookie de terceros en el iframe:** riesgo ya conocido de la integración (spec del ERP §9); R4 no lo agrava.
 - **Checks perdidos en un envío nuevo** (A-13): un reenvío arranca de cero. Mitigación: R4-Q5; la alternativa de heredar por sha256 de la placa es barata.
 - **Un SVG para varias placas iguales** (R4-Q9): si OpenCutList o el ERP mandan uno solo, la segunda placa física no tendría checks propios. El SVG no trae cantidad; no se puede detectar sin la respuesta.
-- **Diagramas de canto en el zip:** OpenCutList también exporta un SVG por tira de canto (`diagrama-canto.svg`, 75000 × 22 mm, sin `OCL_CUT`). Si el ERP los incluye, saldrían como placas sin material y sin cortes. No se filtran por un supuesto: se pregunta (R4-Q1).
+- **Diagramas de canto en el zip:** OpenCutList también exporta un SVG por tira de canto (`diagrama-canto.svg`, 75000 × 22 mm, sin `OCL_CUT`). Si el ERP los incluye, se muestran como «Diagrama de canto: no es una placa» y no cuentan en el total (A-27, ASUMIDO por el alto ≤ 100 mm); se confirma con R4-Q1. Riesgo que queda: una placa real sin `OCL_CUT` y de ≤ 100 mm de alto (no existe en los tableros de 18 mm) se tomaría como canto.
 - **Toques equivocados en el diagrama** (A-25): en celular las zonas de corte y de pieza compiten. Mitigación: marcar es reversible, la lista tiene siempre 44 px y R4-G lo prueba con el dedo.
 
 ## 14. Historial
+- **04/12/2026, v0.2 aprobada por el equipo**, con tres correcciones de texto: (1) §6.4 sin «SQL común a PostgreSQL y SQL Server»; (2) A-27, ASUMIDO, el SVG de canto (sin `OCL_CUT`, alto ≤ 100 mm) se muestra como «Diagrama de canto: no es una placa» y no cuenta en el total, con `esDiagramaCanto` (§5.5), la forma `lectura: "canto"` (§5.6) y sus pruebas en R4-12 y R4-40; (3) A-23 aclara que con la pieza rotada se sigue mostrando L × A, sumado a R4-G y a R4-Q10.
 - **04/12/2026, v0.2:** revisión del equipo sobre la v0.1. Solo este documento.
   - **Decisiones del equipo (04/12):** D-R4-1, orden por nivel sin criterio de dirección, `orden-propuesto/1` (§3.1, §5.3, A-10); D-R4-2, medidas en la placa, check desde el diagrama y ancho completo (§3.3, §6.5, A-23, A-25); D-R4-3, `base` solo en `deshacer` y `reiniciar` (§3.4, §5.6, A-16); D-R4-4, `placaId` con sha256 y posición, `sheet_sha256` y `sheet_position` en `cut_event`, lectura memoizada por sha256 (§3.5, §5.1, §5.6, §6.4, A-13). ASUMIDO solo lo que depende de Casa Mueble: qué significa «vertical» (consulta 61).
   - **Ambigüedades:** verificaciones con archivo y línea (§2.1); grupo por `id` exacto; `todosLosCodigos` del listado entero; `.svg` idénticos resueltos por D-R4-4; tramos colineales sin unificar y con aviso (A-24); queda el primer `hecho`; cookie confirmada; zip confirmado; clave de lectura del SVG (§6.4); normalización de TR4-11 (§6.3).

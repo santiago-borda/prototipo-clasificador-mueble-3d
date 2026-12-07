@@ -596,7 +596,7 @@ Orden esperado: H2, V1, H1. Cortes por pieza: índice 0 = {H1, V1}; índice 1 = 
 - **Implementado:** código y prueba automática en verde en un worktree limpio, con `typecheck`, `lint` y `npm test` en verde (y la batería con `TEST_DATABASE_URL` si toca la base).
 - **Demostrado:** Implementado **y** evidencia manual guardada (captura con fecha) en un navegador o celular, contra el ERP simulado **declarado como simulado** o contra QA con aprobación. Para el parser, «Demostrado» exige además un SVG de **Casa Mueble** (hoy no hay: máximo Implementado).
 
-Al 07/12/2026, **R4-09 a R4-19 están Implementados** (sesión R4-A; ninguno Demostrado: no hay SVG de Casa Mueble) y el resto, Planificado.
+Al 07/12/2026, **R4-09 a R4-26 están Implementados** (R4-A: R4-09 a R4-19; R4-B: R4-20 a R4-26). Ninguno está Demostrado: no hay SVG de Casa Mueble. El resto está Planificado.
 
 ### A. Recepción de `svgPlacas` (sesión R4-D)
 | Id | Requisito | Prueba | Estado |
@@ -625,13 +625,13 @@ Al 07/12/2026, **R4-09 a R4-19 están Implementados** (sesión R4-A; ninguno Dem
 ### C. Orden y estado (sesión R4-B)
 | Id | Requisito | Prueba | Estado |
 |---|---|---|---|
-| R4-20 | `ordenarCortes` según §5.3: por nivel y sin criterio de dirección (D-R4-1) | TR4-20: orden esperado del §9 en las dos placas y del gabinete en §5.3 (`h:7.0` va antes que `v:809.5`); con la placa 1 traspuesta (x ↔ y), el orden es el traspuesto | Planificado |
-| R4-21 | Determinista: cualquier permutación de la entrada da la misma salida | TR4-21 (20 permutaciones) | Planificado |
-| R4-22 | Devuelve todos los `corteId`, sin repetir | TR4-22 | Planificado |
-| R4-23 | Se reemplaza en un solo lugar y tiene versión | TR4-23: `ordenarCortes === ordenPorNiveles` y `ORDEN_VERSION === "orden-propuesto/1"` | Planificado |
-| R4-24 | Cambiar la estrategia no cambia ningún `corteId` ni el estado plegado | TR4-24: con una estrategia inversa, mismos `corteId` y mismo `plegarEventos` | Planificado |
-| R4-25 | `cortesDePieza` según §5.4 | TR4-25: conjuntos del §9 | Planificado |
-| R4-26 | `plegarEventos`, `siguienteCorte`, `piezasCortadas`, `objetivoDeshacer` según §5.4 | TR4-26: marcar V1 y H1 en la placa 1 → A cortada; deshacer → H1; reinicio → vacío; seq con hueco → error; `hecho` de Ana y `hecho` repetido de Bruno → queda Ana con su hora; hecho, deshecho y hecho → queda la segunda marca; V1, H1 y V1 repetido → deshacer da H1 | Planificado |
+| R4-20 | `ordenarCortes` según §5.3: por nivel y sin criterio de dirección (D-R4-1) | TR4-20: orden esperado del §9 en las dos placas y del gabinete en §5.3 (`h:7.0` va antes que `v:809.5`); con la placa 1 traspuesta (x ↔ y), el orden es el traspuesto | Implementado |
+| R4-21 | Determinista: cualquier permutación de la entrada da la misma salida | TR4-21 (20 permutaciones) | Implementado |
+| R4-22 | Devuelve todos los `corteId`, sin repetir | TR4-22 | Implementado |
+| R4-23 | Se reemplaza en un solo lugar y tiene versión | TR4-23: `ordenarCortes === ordenPorNiveles` y `ORDEN_VERSION === "orden-propuesto/1"` | Implementado |
+| R4-24 | Cambiar la estrategia no cambia ningún `corteId` ni el estado plegado | TR4-24: con una estrategia inversa, mismos `corteId` y mismo `plegarEventos` | Implementado |
+| R4-25 | `cortesDePieza` según §5.4 | TR4-25: conjuntos del §9 | Implementado |
+| R4-26 | `plegarEventos`, `siguienteCorte`, `piezasCortadas`, `objetivoDeshacer` según §5.4 | TR4-26: marcar V1 y H1 en la placa 1 → A cortada; deshacer → H1; reinicio → vacío; seq con hueco → error; `hecho` de Ana y `hecho` repetido de Bruno → queda Ana con su hora; hecho, deshecho y hecho → queda la segunda marca; V1, H1 y V1 repetido → deshacer da H1 | Implementado |
 
 ### D. Persistencia (sesión R4-C)
 | Id | Requisito | Prueba | Estado |
@@ -794,6 +794,7 @@ Se suman a las consultas abiertas; numeración provisoria.
 
 ## 14. Historial
 - **07/12/2026, sesión R4-A** (rama `r4-a`, desde `r4-seccion-de-cortes`): R4-09 a R4-19 pasan a Implementado (`src/lib/cortes/`, `tests/cortes/`, `tests/fixtures/cortes/`); R4-62 en verde sin editar sus pruebas. Sin cambios de texto en los requisitos ni en los contratos; sin base.
+- **07/12/2026, sesión R4-B** (rama `r4-b`, desde `r4-seccion-de-cortes`): R4-20 a R4-26 pasan a Implementado (`src/lib/cortes/orden.ts` y `estado.ts`, `tests/cortes/`). El orden del gabinete del §5.3 se verificó a mano desde su SVG: coincide. Sin cambios de texto en los requisitos ni en los contratos; sin base.
 - **04/12/2026, v0.2 aprobada por el equipo**, con tres correcciones de texto: (1) §6.4 sin «SQL común a PostgreSQL y SQL Server»; (2) A-27, ASUMIDO, el SVG de canto (sin `OCL_CUT`, alto ≤ 100 mm) se muestra como «Diagrama de canto: no es una placa» y no cuenta en el total, con `esDiagramaCanto` (§5.5), la forma `lectura: "canto"` (§5.6) y sus pruebas en R4-12 y R4-40; (3) A-23 aclara que con la pieza rotada se sigue mostrando L × A, sumado a R4-G y a R4-Q10.
 - **04/12/2026, v0.2:** revisión del equipo sobre la v0.1. Solo este documento.
   - **Decisiones del equipo (04/12):** D-R4-1, orden por nivel sin criterio de dirección, `orden-propuesto/1` (§3.1, §5.3, A-10); D-R4-2, medidas en la placa, check desde el diagrama y ancho completo (§3.3, §6.5, A-23, A-25); D-R4-3, `base` solo en `deshacer` y `reiniciar` (§3.4, §5.6, A-16); D-R4-4, `placaId` con sha256 y posición, `sheet_sha256` y `sheet_position` en `cut_event`, lectura memoizada por sha256 (§3.5, §5.1, §5.6, §6.4, A-13). ASUMIDO solo lo que depende de Casa Mueble: qué significa «vertical» (consulta 61).

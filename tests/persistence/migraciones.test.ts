@@ -18,6 +18,7 @@ import { down } from "../../db/migrations/0001_inicial";
 import { down as down0002 } from "../../db/migrations/0002_integracion_erp";
 import { down as down0003, up as up0003 } from "../../db/migrations/0003_cortes";
 import { ALL_TABLES, CUT_TABLES, migrations } from "../../db/migrations";
+import { TrabajoConEventosDeCorteError } from "@/persistence/ports";
 import { createSqlPersistence } from "@/persistence/sql";
 import { AVISO_SIN_BASE, conDdlSerializado, createTestSchema, TEST_DATABASE_URL, type TestSchema } from "./postgres";
 
@@ -57,7 +58,7 @@ describe("R4-30: 0003_cortes, lista de migraciones y DDL compilado para PostgreS
 
   it("up: job suma svg_status, svg_sha256, svg_name, svg_version y svg_message, todas nulables y sin URL", async () => {
     const ddl = await ddlDe(up0003);
-    const job = ddl.filter((s) => s.startsWith('alter table "job"'));
+    const job = ddl.filter((s) => s.startsWith('alter table "job"') && s.includes("add column"));
     const columnas = job.join("\n");
     for (const c of [
       '"svg_status" varchar(40)',
@@ -70,6 +71,14 @@ describe("R4-30: 0003_cortes, lista de migraciones y DDL compilado para PostgreS
     }
     expect(columnas).not.toMatch(/not null/i);
     expect(ddl.join("\n")).not.toMatch(/url/i);
+  });
+
+  it("up (revisión U-esquema-cortes): job suma el CHECK de svg_status y el de guardado con sha256 y nombre", async () => {
+    const job = (await ddlDe(up0003)).filter((s) => s.startsWith('alter table "job"')).join("\n");
+    expect(job).toContain("add constraint \"job_svg_status_ck\" check (svg_status is null or svg_status in ('ausente', 'guardado', 'error'))");
+    expect(job).toContain(
+      "add constraint \"job_svg_guardado_ck\" check (svg_status is null or svg_status <> 'guardado' or (svg_sha256 is not null and svg_name is not null))",
+    );
   });
 
   it("up: cut_event con sus columnas, PK, FK con tenant_id, cut_event_seq_uq y los dos CHECK", async () => {
@@ -94,18 +103,23 @@ describe("R4-30: 0003_cortes, lista de migraciones y DDL compilado para PostgreS
       'constraint "cut_event_job_fk" foreign key ("tenant_id", "job_id") references "job" ("tenant_id", "id")',
       'constraint "cut_event_seq_uq" unique ("tenant_id", "job_id", "sheet_sha256", "sheet_position", "seq")',
       "constraint \"cut_event_kind_ck\" check (kind in ('hecho', 'deshecho', 'reinicio'))",
-      "constraint \"cut_event_cut_id_ck\" check ((kind = 'reinicio') = (cut_id is null))",
+      // Revisión U-esquema-cortes: sin comparar booleanos, así vale también en SQL Server.
+      "constraint \"cut_event_cut_id_ck\" check ((kind = 'reinicio' and cut_id is null) or (kind <> 'reinicio' and cut_id is not null))",
     ]) {
       expect(t).toContain(c);
     }
     // Once columnas, ni una más.
     expect(t.match(/"[a-z_0-9]+" (varchar|integer|timestamptz)/g)).toHaveLength(11);
+    // Revisión U-esquema-cortes: la FK a job sin `on delete` (abandon no borra un trabajo con eventos de corte).
+    expect(t).not.toMatch(/on delete/i);
   });
 
-  it("down: borra cut_event y después las cinco columnas svg_* de job", async () => {
+  it("down: borra cut_event, después los dos CHECK de job y al final las cinco columnas svg_*", async () => {
     const ddl = await ddlDe(down0003);
     expect(ddl[0]).toBe('drop table "cut_event"');
-    const resto = ddl.slice(1).join("\n");
+    expect(ddl[1]).toBe('alter table "job" drop constraint "job_svg_guardado_ck"');
+    expect(ddl[2]).toBe('alter table "job" drop constraint "job_svg_status_ck"');
+    const resto = ddl.slice(3).join("\n");
     for (const c of ["svg_status", "svg_sha256", "svg_name", "svg_version", "svg_message"]) {
       expect(resto).toContain(`drop column "${c}"`);
     }
@@ -283,6 +297,43 @@ describe.skipIf(!TEST_DATABASE_URL)("migraciones (PostgreSQL)", () => {
       const p = createSqlPersistence(t.db);
       const otra = await p.tenants.ensureErpTenant({ erpTenantId: "5e1a0000-0000-4000-8000-0000000c0036", name: "otra" });
       await expect(insertar({ tenant_id: otra.id })).rejects.toMatchObject({ constraint: "cut_event_job_fk" });
+    });
+
+    /** Cambia columnas svg_* del trabajo con SQL directo (sin pasar por setSvg). */
+    const svgDirecto = (cambios: Record<string, unknown>) =>
+      sql`update job set ${sql.join(Object.entries(cambios).map(([k, v]) => sql`${sql.ref(k)} = ${v}`))} where tenant_id = ${tenantId} and id = ${jobId}`.execute(t.db);
+
+    it("svg_status fuera de ausente, guardado y error falla por job_svg_status_ck; NULL y los tres valores entran", async () => {
+      await expect(svgDirecto({ svg_status: "pendiente" })).rejects.toMatchObject({ constraint: "job_svg_status_ck" });
+      for (const estado of ["ausente", "error", null]) await expect(svgDirecto({ svg_status: estado })).resolves.toBeDefined();
+      await expect(svgDirecto({ svg_status: "guardado", svg_sha256: "e".repeat(64), svg_name: "placas" })).resolves.toBeDefined();
+      await svgDirecto({ svg_status: null, svg_sha256: null, svg_name: null });
+    });
+
+    it("guardado sin svg_sha256 o sin svg_name falla por job_svg_guardado_ck", async () => {
+      await expect(svgDirecto({ svg_status: "guardado", svg_sha256: null, svg_name: "placas" })).rejects.toMatchObject({ constraint: "job_svg_guardado_ck" });
+      await expect(svgDirecto({ svg_status: "guardado", svg_sha256: "e".repeat(64), svg_name: null })).rejects.toMatchObject({ constraint: "job_svg_guardado_ck" });
+      // error y ausente no exigen sha256 ni nombre.
+      await expect(svgDirecto({ svg_status: "error", svg_sha256: null, svg_name: null })).resolves.toBeDefined();
+      await svgDirecto({ svg_status: null });
+    });
+
+    it("FK sin on delete (revisión U-esquema-cortes): un trabajo con eventos no se borra; abandon lanza TrabajoConEventosDeCorteError y lo deja", async () => {
+      await expect(sql`delete from job where tenant_id = ${tenantId} and id = ${jobId}`.execute(t.db)).rejects.toMatchObject({
+        code: "23503",
+        constraint: "cut_event_job_fk",
+      });
+      // Un trabajo inProgress (recién reservado) con un evento: abandon sin estado previo lo borraría.
+      const p = createSqlPersistence(t.db);
+      const { job } = await p.jobs.claim(
+        tenantId,
+        { envioUuid: "7f6d0000-0000-4000-8000-000000000036", projectId: (await p.jobs.get(tenantId, jobId))!.projectId, model: { sha256: "a".repeat(64), version: 1, name: "m.zip" }, csv: { sha256: "b".repeat(64), version: 1, name: "p.csv" } },
+        new Date(0),
+      );
+      await insertar({ job_id: job.id, seq: 1 });
+      const error = await p.jobs.abandon(tenantId, job.id, null).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TrabajoConEventosDeCorteError);
+      expect(await p.jobs.get(tenantId, job.id)).toMatchObject({ id: job.id, status: "inProgress" });
     });
   });
 

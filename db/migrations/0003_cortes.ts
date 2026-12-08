@@ -27,6 +27,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   // §6.4: estado del SVG del envío, todo nulable. NULL en svg_status = trabajo anterior a 0003: se lee como `ausente`.
   // svg_status: ausente | guardado | error. svg_sha256: el de los bytes descargados (zip o SVG suelto).
   // svg_message: acotado como el mensaje del trabajo (IC-I7).
+  // Un alterTable con varios addColumn genera SQL de PostgreSQL; en SQL Server, sin probar (ADR-002).
   await s
     .alterTable("job")
     .addColumn("svg_status", CORTO)
@@ -35,10 +36,24 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn("svg_version", "integer")
     .addColumn("svg_message", LARGO)
     .execute();
+  // Revisión U-esquema-cortes: solo los tres estados (o NULL), y `guardado` siempre con sha256 y nombre.
+  await s
+    .alterTable("job")
+    .addCheckConstraint("job_svg_status_ck", sql`svg_status is null or svg_status in ('ausente', 'guardado', 'error')`)
+    .execute();
+  await s
+    .alterTable("job")
+    .addCheckConstraint(
+      "job_svg_guardado_ck",
+      sql`svg_status is null or svg_status <> 'guardado' or (svg_sha256 is not null and svg_name is not null)`,
+    )
+    .execute();
 
   // §6.4 y D-R4-4: un evento por check. La placa es (sheet_sha256, sheet_position): dos .svg idénticos en el mismo
   // envío son dos placas, cada una con su secuencia. `seq` empieza en 1 por (trabajo, placa) y no tiene huecos; el
-  // único cut_event_seq_uq es lo que hace atómico el `append` (A-16). cut_id es NULL solo en `reinicio`.
+  // único cut_event_seq_uq es lo que hace atómico el `append` (A-16). cut_id es NULL solo en `reinicio` (el CHECK no
+  // compara booleanos, así vale también en SQL Server). La FK a job va sin `on delete`: un trabajo con eventos no se
+  // borra (revisión U-esquema-cortes; `abandon` lanza TrabajoConEventosDeCorteError, ASUMIDO).
   await s
     .createTable("cut_event")
     .addColumn("tenant_id", ID, (c) => c.notNull())
@@ -57,13 +72,15 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addForeignKeyConstraint("cut_event_job_fk", ["tenant_id", "job_id"], "job", ["tenant_id", "id"])
     .addUniqueConstraint("cut_event_seq_uq", ["tenant_id", "job_id", "sheet_sha256", "sheet_position", "seq"])
     .addCheckConstraint("cut_event_kind_ck", sql`kind in ('hecho', 'deshecho', 'reinicio')`)
-    .addCheckConstraint("cut_event_cut_id_ck", sql`(kind = 'reinicio') = (cut_id is null)`)
+    .addCheckConstraint("cut_event_cut_id_ck", sql`(kind = 'reinicio' and cut_id is null) or (kind <> 'reinicio' and cut_id is not null)`)
     .execute();
 }
 
 export async function down(db: Kysely<unknown>): Promise<void> {
   const s = db.schema;
   await s.dropTable("cut_event").execute();
+  await s.alterTable("job").dropConstraint("job_svg_guardado_ck").execute();
+  await s.alterTable("job").dropConstraint("job_svg_status_ck").execute();
   await s
     .alterTable("job")
     .dropColumn("svg_message")

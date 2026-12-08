@@ -216,6 +216,12 @@ export interface JobRepository {
 }
 
 /**
+ * Lo que manda quien registra un evento de corte. Sin `seq` ni `placa` (los pone `append`) y sin `en`: la fecha es la
+ * del servidor (`deps.now()`), no la de quien llama (revisión de la parada U-esquema-cortes).
+ */
+export type NuevoEventoCorte = Omit<EventoCorte, "seq" | "placa" | "en">;
+
+/**
  * R4 §6.4 (A-15, D-R4-4): checks de la sección de cortes, como eventos que solo se agregan. Una placa es
  * (`sha256`, `posicion`) dentro de un trabajo; cada placa lleva su secuencia 1, 2, 3… sin huecos.
  */
@@ -223,11 +229,12 @@ export interface CutEventRepository {
   /** Los eventos de la placa, por `seq`. Trabajo de otra carpintería: `[]`. */
   list(tenantId: string, jobId: string, placa: RefPlaca): Promise<EventoCorte[]>;
   /**
-   * Agrega con `seq` = `esperado` + 1, atómico. Lanza `SecuenciaDeCortesDesactualizadaError(actual)` si el último `seq`
-   * no es `esperado`. No reintenta: el reintento de `marcar`/`desmarcar` es del caso de uso (§5.6), porque cada vuelta
-   * vuelve a plegar los eventos. Trabajo ajeno o inexistente: `ReferenciaDeOtroTenantError`.
+   * Agrega con `seq` = `esperado` + 1 y `en` = `deps.now()`, atómico. Lanza `SecuenciaDeCortesDesactualizadaError(actual)`
+   * si el último `seq` no es `esperado`. No reintenta: el reintento de `marcar`/`desmarcar` es del caso de uso (§5.6),
+   * porque cada vuelta vuelve a plegar los eventos. Un `tipo` desconocido o un `corteId` que no corresponde al tipo:
+   * `EventoDeCorteInvalidoError`. Trabajo ajeno o inexistente: `ReferenciaDeOtroTenantError`.
    */
-  append(tenantId: string, jobId: string, placa: RefPlaca, esperado: number, ev: Omit<EventoCorte, "seq" | "placa">): Promise<EventoCorte>;
+  append(tenantId: string, jobId: string, placa: RefPlaca, esperado: number, ev: NuevoEventoCorte): Promise<EventoCorte>;
 }
 
 /**
@@ -370,6 +377,34 @@ export class SecuenciaDeCortesDesactualizadaError extends Error {
   constructor(readonly actual: number) {
     super(`Otro evento se registró antes en esta placa: la secuencia va por ${actual}.`);
     this.name = "SecuenciaDeCortesDesactualizadaError";
+  }
+}
+
+/**
+ * R4-35: el evento no cumple `cut_event_kind_ck` (tipo fuera de hecho, deshecho y reinicio) o `cut_event_cut_id_ck`
+ * (`corteId` nulo fuera de `reinicio`, o con valor en `reinicio`). La memoria lo valida; el SQL traduce la violación
+ * de la restricción.
+ */
+export class EventoDeCorteInvalidoError extends Error {
+  constructor(readonly restriccion: "cut_event_kind_ck" | "cut_event_cut_id_ck") {
+    super(
+      restriccion === "cut_event_kind_ck"
+        ? "Tipo de evento de corte desconocido: solo hecho, deshecho o reinicio."
+        : "Un hecho o un deshecho llevan el corte; un reinicio no.",
+    );
+    this.name = "EventoDeCorteInvalidoError";
+  }
+}
+
+/**
+ * Revisión de la parada U-esquema-cortes, ASUMIDO y reversible: `abandon` no borra un trabajo que ya tiene eventos de
+ * corte (la FK `cut_event_job_fk` no lleva `on delete`). Se revisa con el flujo de abandono acordado con Casa Mueble
+ * cuando esté integrado al ERP.
+ */
+export class TrabajoConEventosDeCorteError extends Error {
+  constructor(readonly jobId: string) {
+    super(`El trabajo ${jobId} tiene checks de corte registrados: no se borra.`);
+    this.name = "TrabajoConEventosDeCorteError";
   }
 }
 

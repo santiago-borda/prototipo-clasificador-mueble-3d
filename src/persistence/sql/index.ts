@@ -14,6 +14,7 @@ import {
   QrDuplicadoError,
   ReferenciaDeOtroTenantError,
   TenantInexistenteError,
+  TrabajoConEventosDeCorteError,
   TrabajoSinCausaError,
   VersionInmutableError,
   type Almacen,
@@ -295,7 +296,13 @@ export function createSqlPersistence(db: Kysely<Database>, overrides: Partial<Pe
       assertTenant(tenantId);
       const id = idErp(jobId);
       if (previous === null) {
-        await db.deleteFrom("job").where("tenant_id", "=", tenantId).where("id", "=", id).where("status", "=", "inProgress").execute();
+        // cut_event_job_fk sin `on delete`: con eventos de corte, la base no lo borra (ASUMIDO, revisión U-esquema-cortes).
+        try {
+          await db.deleteFrom("job").where("tenant_id", "=", tenantId).where("id", "=", id).where("status", "=", "inProgress").execute();
+        } catch (e) {
+          if (restriccionVioladaDe(e) === "cut_event_job_fk") throw new TrabajoConEventosDeCorteError(id);
+          throw e;
+        }
         return;
       }
       await db
@@ -713,4 +720,11 @@ class PendienteR4CError extends Error {
     super(`${operacion}: sin implementación SQL todavía (R4-C, después de la parada U-esquema-cortes).`);
     this.name = "PendienteR4CError";
   }
+}
+
+/** El nombre de la restricción que violó un comando (error de `pg` con `code` y `constraint`), o undefined. */
+function restriccionVioladaDe(e: unknown): string | undefined {
+  if (typeof e !== "object" || e === null) return undefined;
+  const { code, constraint } = e as { code?: unknown; constraint?: unknown };
+  return typeof code === "string" && /^23/.test(code) && typeof constraint === "string" ? constraint : undefined;
 }

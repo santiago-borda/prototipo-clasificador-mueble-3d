@@ -8,7 +8,9 @@ import {
   MuebleInvalidoError,
   QrDuplicadoError,
   ReferenciaDeOtroTenantError,
+  EventoDeCorteInvalidoError,
   SecuenciaDeCortesDesactualizadaError,
+  TrabajoConEventosDeCorteError,
   TenantInexistenteError,
   TrabajoSinCausaError,
   VersionInmutableError,
@@ -291,6 +293,8 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
       const i = db.job.findIndex((j) => j.tenant_id === tenantId && j.id === idErp(jobId) && j.status === "inProgress");
       if (i < 0) return;
       if (previous === null) {
+        // Como la FK cut_event_job_fk sin `on delete` (ASUMIDO, revisión U-esquema-cortes).
+        if (db.cut_event.some((e) => e.tenant_id === tenantId && e.job_id === db.job[i].id)) throw new TrabajoConEventosDeCorteError(db.job[i].id);
         db.job.splice(i, 1);
         return;
       }
@@ -342,8 +346,9 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
     async append(tenantId, jobId, placa, esperado, ev) {
       requireTenant(tenantId);
       const job = requireJob(tenantId, jobId);
-      if (!TIPOS_EVENTO.includes(ev.tipo)) throw new Error("cut_event_kind_ck: tipo de evento desconocido.");
-      if ((ev.tipo === "reinicio") !== (ev.corteId === null)) throw new Error("cut_event_cut_id_ck: solo el reinicio va sin corte.");
+      // Las mismas dos reglas que los CHECK de cut_event (R4-35).
+      if (!TIPOS_EVENTO.includes(ev.tipo)) throw new EventoDeCorteInvalidoError("cut_event_kind_ck");
+      if ((ev.tipo === "reinicio") !== (ev.corteId === null)) throw new EventoDeCorteInvalidoError("cut_event_cut_id_ck");
       const actual = Math.max(
         0,
         ...db.cut_event
@@ -362,7 +367,7 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
         cut_id: ev.corteId,
         erp_user_id: ev.erpUsuario,
         display_name: ev.nombre,
-        occurred_at: new Date(ev.en),
+        occurred_at: deps.now(),
       };
       db.cut_event.push(fila);
       return toEventoCorte(fila);

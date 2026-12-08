@@ -3,14 +3,17 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  EventoDeCorteInvalidoError,
   ReferenciaDeOtroTenantError,
   SecuenciaDeCortesDesactualizadaError,
   TenantInexistenteError,
   TenantRequeridoError,
+  TrabajoConEventosDeCorteError,
   TrabajoSinCausaError,
   type ClaimJob,
   type JobSvg,
   type NewJob,
+  type NuevoEventoCorte,
   type Persistence,
 } from "@/persistence/ports";
 import type { EventoCorte, RefPlaca } from "@/lib/cortes/tipos";
@@ -288,14 +291,19 @@ export function erpContract(label: string, factory: PersistenceFactory): void {
 const PLACA_SHA = "c".repeat(64);
 const placa = (posicion: number, sha256 = PLACA_SHA): RefPlaca => ({ sha256, posicion });
 
-const hecho = (corteId: string, extra: Partial<Omit<EventoCorte, "seq" | "placa">> = {}): Omit<EventoCorte, "seq" | "placa"> => ({
+const hecho = (corteId: string, extra: Partial<NuevoEventoCorte> = {}): NuevoEventoCorte => ({
   tipo: "hecho",
   corteId,
   erpUsuario: "sub-ana",
   nombre: "Ana",
-  en: "2026-12-07T14:05:00.000Z",
   ...extra,
 });
+
+/** Un reloj que se pone a mano: la fecha de cada evento es la del servidor (`deps.now`), revisión U-esquema-cortes. */
+function relojAMano() {
+  let ahora = Date.parse("2026-12-07T14:00:00.000Z");
+  return { now: () => new Date(ahora), poner: (iso: string) => void (ahora = Date.parse(iso)) };
+}
 
 /** Dos carpinterías, cada una con un proyecto y un trabajo `success`. */
 async function conTrabajos(p: Persistence) {
@@ -311,16 +319,21 @@ export function cortesContract(label: string, factory: PersistenceFactory): void
   describe(`contrato de la sección de cortes: ${label}`, () => {
     const abrir = () => factory({ now: reloj() });
 
-    it("TR4-31: append agrega con seq = esperado + 1 y list devuelve los eventos de la placa por seq, tal como se guardaron", async () => {
-      const p = await abrir();
+    it("TR4-31: append agrega con seq = esperado + 1, con la fecha del servidor, y list devuelve los eventos de la placa por seq", async () => {
+      const r = relojAMano();
+      const p = await factory({ now: r.now });
       try {
         const { a, ja } = await conTrabajos(p);
         expect(await p.cutEvents.list(a.id, ja.id, placa(1))).toEqual([]);
+        r.poner("2026-12-07T14:05:00.000Z");
         const uno = await p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("v:982.0:0.0-1200.0"));
-        expect(uno).toEqual({ placa: placa(1), seq: 1, ...hecho("v:982.0:0.0-1200.0") });
-        await p.cutEvents.append(a.id, ja.id, placa(1), 1, hecho("h:552.0:0.0-982.0", { erpUsuario: "sub-bruno", nombre: null, en: "2026-12-07T14:06:00.000Z" }));
-        await p.cutEvents.append(a.id, ja.id, placa(1), 2, { tipo: "deshecho", corteId: "h:552.0:0.0-982.0", erpUsuario: "sub-ana", nombre: "Ana", en: "2026-12-07T14:07:00.000Z" });
-        await p.cutEvents.append(a.id, ja.id, placa(1), 3, { tipo: "reinicio", corteId: null, erpUsuario: "sub-ana", nombre: null, en: "2026-12-07T14:08:00.000Z" });
+        expect(uno).toEqual({ placa: placa(1), seq: 1, ...hecho("v:982.0:0.0-1200.0"), en: "2026-12-07T14:05:00.000Z" });
+        r.poner("2026-12-07T14:06:00.000Z");
+        await p.cutEvents.append(a.id, ja.id, placa(1), 1, hecho("h:552.0:0.0-982.0", { erpUsuario: "sub-bruno", nombre: null }));
+        r.poner("2026-12-07T14:07:00.000Z");
+        await p.cutEvents.append(a.id, ja.id, placa(1), 2, { tipo: "deshecho", corteId: "h:552.0:0.0-982.0", erpUsuario: "sub-ana", nombre: "Ana" });
+        r.poner("2026-12-07T14:08:00.000Z");
+        await p.cutEvents.append(a.id, ja.id, placa(1), 3, { tipo: "reinicio", corteId: null, erpUsuario: "sub-ana", nombre: null });
         const lista = await p.cutEvents.list(a.id, ja.id, placa(1));
         expect(lista.map((e) => [e.seq, e.tipo, e.corteId, e.erpUsuario, e.nombre, e.en])).toEqual([
           [1, "hecho", "v:982.0:0.0-1200.0", "sub-ana", "Ana", "2026-12-07T14:05:00.000Z"],
@@ -330,6 +343,20 @@ export function cortesContract(label: string, factory: PersistenceFactory): void
         ]);
         expect(lista.every((e) => e.placa.sha256 === PLACA_SHA && e.placa.posicion === 1)).toBe(true);
         expect(Object.keys(lista[0]).sort()).toEqual(["corteId", "en", "erpUsuario", "nombre", "placa", "seq", "tipo"]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("TR4-31 (revisión U-esquema-cortes): la fecha del evento es la del servidor aunque quien llama mande otra", async () => {
+      const r = relojAMano();
+      const p = await factory({ now: r.now });
+      try {
+        const { a, ja } = await conTrabajos(p);
+        r.poner("2026-12-07T15:00:00.000Z");
+        const conFecha = { ...hecho("V1"), en: "1999-01-01T00:00:00.000Z" } as NuevoEventoCorte;
+        expect((await p.cutEvents.append(a.id, ja.id, placa(1), 0, conFecha)).en).toBe("2026-12-07T15:00:00.000Z");
+        expect((await p.cutEvents.list(a.id, ja.id, placa(1)))[0].en).toBe("2026-12-07T15:00:00.000Z");
       } finally {
         await p.close();
       }
@@ -388,14 +415,21 @@ export function cortesContract(label: string, factory: PersistenceFactory): void
       }
     });
 
-    it("TR4-31 (R4-35): un hecho o un deshecho sin corte, un reinicio con corte y un tipo desconocido no se guardan", async () => {
+    it("TR4-31 (R4-35): un hecho o un deshecho sin corte, un reinicio con corte y un tipo desconocido no se guardan: EventoDeCorteInvalidoError", async () => {
       const p = await abrir();
       try {
         const { a, ja } = await conTrabajos(p);
-        await expect(p.cutEvents.append(a.id, ja.id, placa(1), 0, hecho("V1", { corteId: null }))).rejects.toThrow();
-        await expect(p.cutEvents.append(a.id, ja.id, placa(1), 0, { ...hecho("V1"), tipo: "deshecho", corteId: null })).rejects.toThrow();
-        await expect(p.cutEvents.append(a.id, ja.id, placa(1), 0, { ...hecho("V1"), tipo: "reinicio" })).rejects.toThrow();
-        await expect(p.cutEvents.append(a.id, ja.id, placa(1), 0, { ...hecho("V1"), tipo: "marcado" as EventoCorte["tipo"] })).rejects.toThrow();
+        const casos: [NuevoEventoCorte, string][] = [
+          [hecho("V1", { corteId: null }), "cut_event_cut_id_ck"],
+          [{ ...hecho("V1"), tipo: "deshecho", corteId: null }, "cut_event_cut_id_ck"],
+          [{ ...hecho("V1"), tipo: "reinicio" }, "cut_event_cut_id_ck"],
+          [{ ...hecho("V1"), tipo: "marcado" as EventoCorte["tipo"] }, "cut_event_kind_ck"],
+        ];
+        for (const [ev, restriccion] of casos) {
+          const error = await p.cutEvents.append(a.id, ja.id, placa(1), 0, ev).catch((e: unknown) => e);
+          expect(error).toBeInstanceOf(EventoDeCorteInvalidoError);
+          expect((error as EventoDeCorteInvalidoError).restriccion).toBe(restriccion);
+        }
         expect(await p.cutEvents.list(a.id, ja.id, placa(1))).toEqual([]);
       } finally {
         await p.close();
@@ -427,6 +461,25 @@ export function cortesContract(label: string, factory: PersistenceFactory): void
         await p.cutEvents.append(a.id, ja.id.toUpperCase(), placa(1), 0, hecho("V1"));
         expect((await p.cutEvents.list(a.id, ja.id, placa(1))).map((e) => e.seq)).toEqual([1]);
         expect((await p.cutEvents.list(a.id, ja.id.toUpperCase(), placa(1))).map((e) => e.seq)).toEqual([1]);
+      } finally {
+        await p.close();
+      }
+    });
+
+    it("revisión U-esquema-cortes (ASUMIDO): abandon no borra un trabajo con eventos de corte (TrabajoConEventosDeCorteError); sin eventos, sí", async () => {
+      const p = await abrir();
+      try {
+        const { a, ja } = await conTrabajos(p);
+        const conEventos = (await p.jobs.claim(a.id, reserva(ja.projectId, { envioUuid: "7f6d0000-0000-4000-8000-0000000000c3" }), new Date(0))).job;
+        await p.cutEvents.append(a.id, conEventos.id, placa(1), 0, hecho("V1"));
+        const error = await p.jobs.abandon(a.id, conEventos.id, null).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(TrabajoConEventosDeCorteError);
+        expect(await p.jobs.get(a.id, conEventos.id)).toMatchObject({ id: conEventos.id, status: "inProgress" });
+        expect(await p.cutEvents.list(a.id, conEventos.id, placa(1))).toHaveLength(1);
+        // Sin eventos, abandon borra el trabajo recién reservado, como antes.
+        const sinEventos = (await p.jobs.claim(a.id, reserva(ja.projectId, { envioUuid: "7f6d0000-0000-4000-8000-0000000000c4" }), new Date(0))).job;
+        await p.jobs.abandon(a.id, sinEventos.id, null);
+        expect(await p.jobs.get(a.id, sinEventos.id)).toBeNull();
       } finally {
         await p.close();
       }

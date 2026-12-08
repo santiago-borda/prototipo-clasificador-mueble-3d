@@ -6,13 +6,28 @@
 import type { Kysely } from "kysely";
 import { defaultDeps } from "../deps";
 import { assertDefValido, parseRunDocument, parseStatus, qrIdsOf, toEngineRunRow, toFurnitureDef, toPieceRows, toVersionRows } from "../mappers";
-import { idErp, porCodigo, toErpProject, toErpSession, toJob, toJobRow, toStoredFile, toStoredFileRow } from "../mappersErp";
+import {
+  idErp,
+  porCodigo,
+  toCutEventRow,
+  toErpProject,
+  toErpSession,
+  toEventoCorte,
+  toJob,
+  toJobRow,
+  toJobSvg,
+  toJobSvgColumns,
+  toStoredFile,
+  toStoredFileRow,
+} from "../mappersErp";
 import {
   assertTenant,
   CodigoRepetidoEnVersionError,
+  EventoDeCorteInvalidoError,
   MuebleInvalidoError,
   QrDuplicadoError,
   ReferenciaDeOtroTenantError,
+  SecuenciaDeCortesDesactualizadaError,
   TenantInexistenteError,
   TrabajoConEventosDeCorteError,
   TrabajoSinCausaError,
@@ -33,6 +48,7 @@ import {
 } from "../ports";
 import type { DesignVersionRow, FurnitureRow, ProjectRow, TenantRow } from "../rows";
 import type { Database } from "./connection";
+import type { RefPlaca } from "@/lib/cortes/tipos";
 
 /** Una conexión o una transacción: las consultas de lectura sirven para las dos. */
 type Q = Kysely<Database>;
@@ -352,22 +368,72 @@ export function createSqlPersistence(db: Kysely<Database>, overrides: Partial<Pe
       const row = await query.orderBy("created_at", "desc").orderBy("id", "desc").limit(1).executeTakeFirst();
       return row ? toJob(row) : null;
     },
-    // R4-C: el SVG del trabajo en SQL se escribe después de la parada U-esquema-cortes (spec R4 §11).
-    async setSvg() {
-      throw new PendienteR4CError("jobs.setSvg");
+    // R4 §6.4: el estado del SVG vive en las columnas svg_* del trabajo (0003_cortes).
+    async setSvg(tenantId, jobId, svg) {
+      assertTenant(tenantId);
+      const r = await db.updateTable("job").set(toJobSvgColumns(svg)).where("tenant_id", "=", tenantId).where("id", "=", idErp(jobId)).executeTakeFirst();
+      if (Number(r.numUpdatedRows) !== 1) throw new ReferenciaDeOtroTenantError("el trabajo");
     },
-    async getSvg() {
-      throw new PendienteR4CError("jobs.getSvg");
+    async getSvg(tenantId, jobId) {
+      assertTenant(tenantId);
+      const row = await db
+        .selectFrom("job")
+        .select(["svg_status", "svg_sha256", "svg_name", "svg_version", "svg_message"])
+        .where("tenant_id", "=", tenantId)
+        .where("id", "=", idErp(jobId))
+        .executeTakeFirst();
+      if (!row) throw new ReferenciaDeOtroTenantError("el trabajo");
+      return toJobSvg(row);
     },
   };
 
-  // R4-C: el repositorio SQL de cut_event se escribe después de la parada U-esquema-cortes (spec R4 §11).
+  /** La última `seq` de la placa (0 si no hay eventos). */
+  const ultimaSeq = async (tenantId: string, jobId: string, placa: RefPlaca): Promise<number> => {
+    const r = await db
+      .selectFrom("cut_event")
+      .select((eb) => eb.fn.max("seq").as("seq"))
+      .where("tenant_id", "=", tenantId)
+      .where("job_id", "=", jobId)
+      .where("sheet_sha256", "=", placa.sha256)
+      .where("sheet_position", "=", placa.posicion)
+      .executeTakeFirst();
+    return r?.seq == null ? 0 : Number(r.seq);
+  };
+
   const cutEvents: CutEventRepository = {
-    async list() {
-      throw new PendienteR4CError("cutEvents.list");
+    async list(tenantId, jobId, placa) {
+      assertTenant(tenantId);
+      const rows = await db
+        .selectFrom("cut_event")
+        .selectAll()
+        .where("tenant_id", "=", tenantId)
+        .where("job_id", "=", idErp(jobId))
+        .where("sheet_sha256", "=", placa.sha256)
+        .where("sheet_position", "=", placa.posicion)
+        .orderBy("seq")
+        .execute();
+      return rows.map(toEventoCorte);
     },
-    async append() {
-      throw new PendienteR4CError("cutEvents.append");
+    // A-16: lee la última seq e inserta esperado + 1. Lo atómico lo pone cut_event_seq_uq: si otro agregó la misma seq
+    // entre la lectura y el insert, el insert falla y se informa la seq que quedó. No hay huecos: para llegar a
+    // esperado + 2, otro tuvo que insertar antes esperado + 1, y ese choca con el único.
+    async append(tenantId, jobId, placa, esperado, ev) {
+      await requireTenant(db, tenantId);
+      const id = idErp(jobId);
+      const job = await db.selectFrom("job").select("id").where("tenant_id", "=", tenantId).where("id", "=", id).executeTakeFirst();
+      if (!job) throw new ReferenciaDeOtroTenantError("el trabajo");
+      const actual = await ultimaSeq(tenantId, id, placa);
+      if (actual !== esperado) throw new SecuenciaDeCortesDesactualizadaError(actual);
+      const row = toCutEventRow({ tenantId, id: deps.newId(), jobId: id, placa, seq: esperado + 1, ev, en: deps.now() });
+      try {
+        await db.insertInto("cut_event").values(row).execute();
+      } catch (e) {
+        const restriccion = restriccionVioladaDe(e);
+        if (restriccion === "cut_event_seq_uq") throw new SecuenciaDeCortesDesactualizadaError(await ultimaSeq(tenantId, id, placa));
+        if (restriccion === "cut_event_kind_ck" || restriccion === "cut_event_cut_id_ck") throw new EventoDeCorteInvalidoError(restriccion);
+        throw e;
+      }
+      return toEventoCorte(row);
     },
   };
 
@@ -712,14 +778,6 @@ export function createSqlPersistence(db: Kysely<Database>, overrides: Partial<Pe
   };
 
   return { tenants, furniture, qr, runs, projects, sessions, jobs, almacen, files, cutEvents, close: () => db.destroy() };
-}
-
-/** Provisorio (R4-C, primera parte): lo que todavía no tiene implementación SQL. Se borra con el repositorio SQL. */
-class PendienteR4CError extends Error {
-  constructor(operacion: string) {
-    super(`${operacion}: sin implementación SQL todavía (R4-C, después de la parada U-esquema-cortes).`);
-    this.name = "PendienteR4CError";
-  }
 }
 
 /** El nombre de la restricción que violó un comando (error de `pg` con `code` y `constraint`), o undefined. */

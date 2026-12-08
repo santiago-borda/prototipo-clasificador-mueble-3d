@@ -18,9 +18,10 @@ import type {
   SessionRow,
   StoredFileRow,
   TenantRow,
+  CutEventRow,
 } from "../rows";
 
-/** Las tablas de S2 y de 0002_integracion_erp, con las filas de `rows.ts`. */
+/** Las tablas de S2, de 0002_integracion_erp y de 0003_cortes, con las filas de `rows.ts`. */
 export interface Database {
   tenant: TenantRow;
   project: ProjectRow;
@@ -35,6 +36,7 @@ export interface Database {
   session: SessionRow;
   job: JobRow;
   file_content: FileContentRow;
+  cut_event: CutEventRow;
 }
 
 export interface ConnectionOptions {

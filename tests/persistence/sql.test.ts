@@ -4,8 +4,8 @@
 import { afterAll, describe, it } from "vitest";
 import { createSqlPersistence } from "@/persistence/sql";
 import { persistenceContract, type PersistenceFactory } from "./contract";
-import { erpContract } from "./contractErp";
-import { filesContract } from "./contractFiles";
+import { cortesContract, erpContract } from "./contractErp";
+import { almacenSvgContract, filesContract } from "./contractFiles";
 import { AVISO_SIN_BASE, createTestSchema, TEST_DATABASE_URL, type TestSchema } from "./postgres";
 
 if (!TEST_DATABASE_URL) {
@@ -29,8 +29,8 @@ if (!TEST_DATABASE_URL) {
   persistenceContract("PostgreSQL", fabrica);
   erpContract("PostgreSQL", fabrica);
   filesContract("PostgreSQL", fabrica);
-  // R4-C: cortesContract (TR4-31 a TR4-33, contractErp.ts) se engancha acá con el repositorio SQL de cortes, después
-  // de la parada U-esquema-cortes. Hoy corre solo contra memoria.
+  almacenSvgContract("PostgreSQL", fabrica);
+  cortesContract("PostgreSQL", fabrica);
 
   // Si una prueba falló antes de cerrar, su esquema se borra acá.
   afterAll(async () => {

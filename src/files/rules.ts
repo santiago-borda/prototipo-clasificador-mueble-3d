@@ -3,7 +3,7 @@
 
 import { ArchivoDemasiadoGrandeError, TipoNoPermitidoError } from "./errors";
 
-export const FILE_KINDS = ["imagen", "modelo-dae", "zip", "pdf", "csv"] as const;
+export const FILE_KINDS = ["imagen", "modelo-dae", "zip", "pdf", "csv", "svg"] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 
 const MB = 1024 * 1024;
@@ -21,6 +21,8 @@ export const REGLAS: Record<FileKind, Regla> = {
   pdf: { tipos: ["application/pdf"], maxBytes: 20 * MB },
   // v0.2: el CSV del envío del ERP (listado de OpenCutList). Mismo tope que ERP_CSV_MAX_BYTES por defecto (ASUMIDO).
   csv: { tipos: ["text/csv"], maxBytes: 5 * MB },
+  // R4 §6.4: el diagrama de placas de OpenCutList cuando llega como un SVG suelto (si llega en zip, es de clase zip).
+  svg: { tipos: ["image/svg+xml"], maxBytes: 5 * MB },
 };
 
 const empieza = (b: Uint8Array, firma: readonly number[], desde = 0) => firma.every((x, i) => b[desde + i] === x);
@@ -53,6 +55,9 @@ function tieneFirma(tipo: string, b: Uint8Array): boolean {
     }
     case "text/csv":
       return !b.subarray(0, 4096).includes(0);
+    case "image/svg+xml":
+      // Texto sin bytes nulos en todo el archivo (≤ 5 MB). Que sea un SVG legible lo dice leerPlaca, no el almacén.
+      return !b.includes(0);
     default:
       return false;
   }

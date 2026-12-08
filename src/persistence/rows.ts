@@ -176,7 +176,16 @@ export interface JobRow {
   csv_name: string;
   created_at: Date;
   updated_at: Date;
+  // R4 §6.4 (migración 0003_cortes): estado del SVG del envío, todo nulable (NULL = trabajo anterior a 0003).
+  svg_status: string | null;
+  svg_sha256: string | null;
+  svg_name: string | null;
+  svg_version: number | null;
+  svg_message: string | null;
 }
+
+/** R4 §6.4: las columnas svg_* de `job`, las que leen y escriben `jobs.setSvg` y `jobs.getSvg`. */
+export type JobSvgColumns = Pick<JobRow, "svg_status" | "svg_sha256" | "svg_name" | "svg_version" | "svg_message">;
 
 /** IE-10 (migración 0002_integracion_erp): contenido de un archivo, por carpintería y sha256. */
 export interface FileContentRow {
@@ -185,4 +194,23 @@ export interface FileContentRow {
   bytes: number;
   content: Uint8Array;
   created_at: Date;
+}
+
+/**
+ * R4 §6.4 y D-R4-4 (migración 0003_cortes): un check de la sección de cortes, como evento que solo se agrega. La placa
+ * es (`sheet_sha256`, `sheet_position`); `seq` empieza en 1 por (trabajo, placa) y no tiene huecos. `kind`: `hecho |
+ * deshecho | reinicio`; `cut_id` NULL solo en `reinicio`.
+ */
+export interface CutEventRow {
+  tenant_id: string;
+  id: string;
+  job_id: string;
+  sheet_sha256: string;
+  sheet_position: number;
+  seq: number;
+  kind: string;
+  cut_id: string | null;
+  erp_user_id: string;
+  display_name: string | null;
+  occurred_at: Date;
 }

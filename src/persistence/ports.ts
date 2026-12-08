@@ -247,8 +247,11 @@ export type { FileRepository, NewStoredFile, StoredFileMeta } from "@/files/meta
 import type { FileRepository } from "@/files/meta";
 
 export interface Almacen {
-  /** `clase`: qué archivo del envío es (la tabla `file_content` no la usa; el almacén sobre FileStore sí, S3-I8). */
-  guardar(tenantId: string, sha256: string, datos: Uint8Array, clase?: "modelo" | "csv"): Promise<void>;
+  /**
+   * `clase`: qué archivo del envío es (la tabla `file_content` no la usa; el almacén sobre FileStore sí, S3-I8). `svg`:
+   * el diagrama de placas, zip o SVG suelto (R4 §6.4); se lee con `leer(tenantId, svg_sha256)`.
+   */
+  guardar(tenantId: string, sha256: string, datos: Uint8Array, clase?: "modelo" | "csv" | "svg"): Promise<void>;
   leer(tenantId: string, sha256: string): Promise<Uint8Array | null>;
 }
 

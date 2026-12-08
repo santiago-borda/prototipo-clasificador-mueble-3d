@@ -20,7 +20,6 @@ import {
   type FileRepository,
   type FurnitureRepository,
   type JobRepository,
-  type JobSvg,
   type Persistence,
   type PersistenceDeps,
   type ProjectRepository,
@@ -32,9 +31,23 @@ import {
   type TenantRepository,
 } from "../ports";
 import { assertDefValido, parseRunDocument, parseStatus, qrIdsOf, toEngineRunRow, toFurnitureDef, toPieceRows, toVersionRows } from "../mappers";
-import { idErp, porCodigo, toErpProject, toErpSession, toJob, toJobRow, toStoredFile, toStoredFileRow } from "../mappersErp";
+import {
+  idErp,
+  porCodigo,
+  toCutEventRow,
+  toErpProject,
+  toErpSession,
+  toEventoCorte,
+  toJob,
+  toJobRow,
+  toJobSvg,
+  toJobSvgColumns,
+  toStoredFile,
+  toStoredFileRow,
+} from "../mappersErp";
 import { defaultDeps } from "../deps";
 import type {
+  CutEventRow,
   DesignVersionRow,
   EngineRunRow,
   FileContentRow,
@@ -48,26 +61,9 @@ import type {
   StoredFileRow,
   TenantRow,
 } from "../rows";
-import type { EventoCorte, TipoEvento } from "@/lib/cortes/tipos";
+import type { TipoEvento } from "@/lib/cortes/tipos";
 
-/**
- * R4 §6.4: una fila de `cut_event` (0003_cortes). Vive acá hasta que el repositorio SQL la pase a `rows.ts`, después
- * de la parada U-esquema-cortes; mientras, la usa solo la memoria.
- */
-interface CutEventFila {
-  tenant_id: string;
-  id: string;
-  job_id: string;
-  sheet_sha256: string;
-  sheet_position: number;
-  seq: number;
-  kind: string;
-  cut_id: string | null;
-  erp_user_id: string;
-  display_name: string | null;
-  occurred_at: Date;
-}
-
+/** Los valores que admite el CHECK cut_event_kind_ck (0003_cortes). */
 const TIPOS_EVENTO: readonly TipoEvento[] = ["hecho", "deshecho", "reinicio"];
 
 interface Db {
@@ -83,7 +79,7 @@ interface Db {
   job: JobRow[];
   file_content: FileContentRow[];
   stored_file: StoredFileRow[];
-  cut_event: CutEventFila[];
+  cut_event: CutEventRow[];
 }
 
 export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}): Persistence {
@@ -103,12 +99,6 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
     stored_file: [],
     cut_event: [],
   };
-  /**
-   * R4 §6.4: las columnas svg_* de `job`, al costado de su fila (sin tocar `JobRow` hasta el repositorio SQL). Al
-   * borrarse la fila (`abandon`) se va con ella; un `claim` que la reintenta la conserva, como la columna en la base.
-   */
-  const svgDeJob = new WeakMap<JobRow, JobSvg>();
-
   const toTenant = (row: TenantRow): Tenant => ({ id: row.id, name: row.name, erpTenantId: row.erp_tenant_id, enabled: row.enabled });
 
   const requireTenant = (tenantId: string): void => {
@@ -325,11 +315,10 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
       return ultimo ? toJob({ ...ultimo }) : null;
     },
     async setSvg(tenantId, jobId, svg) {
-      svgDeJob.set(requireJob(tenantId, jobId), { ...svg });
+      Object.assign(requireJob(tenantId, jobId), toJobSvgColumns(svg));
     },
     async getSvg(tenantId, jobId) {
-      const svg = svgDeJob.get(requireJob(tenantId, jobId));
-      return svg ? { ...svg } : { estado: "ausente" };
+      return toJobSvg(requireJob(tenantId, jobId));
     },
   };
 
@@ -356,19 +345,7 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
           .map((e) => e.seq),
       );
       if (actual !== esperado) throw new SecuenciaDeCortesDesactualizadaError(actual);
-      const fila: CutEventFila = {
-        tenant_id: tenantId,
-        id: deps.newId(),
-        job_id: job.id,
-        sheet_sha256: placa.sha256,
-        sheet_position: placa.posicion,
-        seq: actual + 1,
-        kind: ev.tipo,
-        cut_id: ev.corteId,
-        erp_user_id: ev.erpUsuario,
-        display_name: ev.nombre,
-        occurred_at: deps.now(),
-      };
+      const fila = toCutEventRow({ tenantId, id: deps.newId(), jobId: job.id, placa, seq: actual + 1, ev, en: deps.now() });
       db.cut_event.push(fila);
       return toEventoCorte(fila);
     },
@@ -630,16 +607,4 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
   };
 
   return { tenants, furniture, qr, runs, projects, sessions, jobs, almacen, files, cutEvents, close: async () => {} };
-}
-
-function toEventoCorte(fila: CutEventFila): EventoCorte {
-  return {
-    placa: { sha256: fila.sheet_sha256, posicion: fila.sheet_position },
-    seq: fila.seq,
-    tipo: fila.kind as TipoEvento,
-    corteId: fila.cut_id,
-    erpUsuario: fila.erp_user_id,
-    nombre: fila.display_name,
-    en: fila.occurred_at.toISOString(),
-  };
 }

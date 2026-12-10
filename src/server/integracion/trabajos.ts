@@ -12,6 +12,11 @@
 // Importador del CSV (docs/spec-importador-csv-envio.md IC-1 a IC-5): con los archivos verificados, el CSV se lee
 // con el parser de OpenCutList. Un CSV ilegible o con filas con problemas deja el trabajo `failed` (422) con la
 // causa; los archivos se guardan solo si el trabajo queda `success`.
+//
+// R4-D (docs/spec-r4-seccion-de-cortes.md §6.1, A-07, A-08): con el modelo y el CSV bien, se recibe `svgPlacas`
+// (svgPlacas.ts) antes de `settle`, y su estado va a `jobs.setSvg`, que se llama siempre (también con `ausente`).
+// Ningún problema del SVG cambia el código ni el cuerpo de la respuesta (IE-I19 ampliada). Un trabajo `failed` no
+// recibe el SVG (como el modelo y el CSV, solo se guarda con `success`): queda `ausente`.
 
 import type { Job, JobFile } from "@/persistence/ports";
 import { DescargaFallida, JwksNoDisponible, TokenErpInvalido, TokenErpVencido } from "@/server/erp/errores";
@@ -23,6 +28,7 @@ import { normalizarUuid, UUID } from "@/lib/erp/protocolo";
 import { parsearEnvio, type ArchivoDelEnvio, type Envio } from "./envio";
 import { bearer, cuerpoJson, respuestaJson } from "./http";
 import { nombreDeCarpinteria, type DepsIntegracion } from "./sesion";
+import { recibirSvgPlacas, type RecepcionSvg } from "./svgPlacas";
 
 export const CUERPO_TRABAJO_MAX_BYTES = 64 * 1024;
 /** Un trabajo `inProgress` que no se toca desde hace tantos timeouts se considera abandonado (el proceso murió) y se puede retomar. */
@@ -69,7 +75,7 @@ const TEXTO_ZIP: Record<MotivoZipInvalido, string> = {
   "demasiadas-entradas": "El zip del modelo tiene demasiados archivos.",
 };
 
-const nombreArchivo = (cual: "modelo" | "csv") => (cual === "modelo" ? "el modelo" : "el CSV");
+const nombreArchivo = (cual: DescargaFallida["archivo"]) => (cual === "modelo" ? "el modelo" : cual === "csv" ? "el CSV" : "el diagrama de placas");
 
 function textoDescarga(e: DescargaFallida): string {
   if (e.detalle === "demasiado-grande") return `${e.archivo === "modelo" ? "El modelo" : "El CSV"} supera el tamaño máximo permitido.`;
@@ -186,12 +192,22 @@ export async function postTrabajo(request: Request, deps: DepsIntegracion): Prom
     }
     // IC-1 a IC-5: con los archivos verificados, se lee el CSV.
     const resultado = verificado.ok ? resultadoDelCsv(verificado.csv) : verificado;
+    let svg: RecepcionSvg = { svg: { estado: "ausente" }, motivo: "ausente" };
     if (resultado.ok && verificado.ok) {
       await persistence.almacen.guardar(tenant.id, envio.modelo.sha256, verificado.modelo, "modelo");
       await persistence.almacen.guardar(tenant.id, envio.csv.sha256, verificado.csv, "csv");
+      svg = await recibirSvgPlacas(deps, tenant.id, envio.svgPlacas);
     }
+    // En el reintento de un `failed`, pisa lo que hubiera.
+    await persistence.jobs.setSvg(tenant.id, jobId, svg.svg);
     const job = await persistence.jobs.settle(tenant.id, jobId, { status: resultado.ok ? "success" : "failed", message: acotar(resultado.mensaje, 1900) } /* IC-I7: job.message es varchar(2000) */);
-    deps.registrar(reserva.outcome === "created" ? "trabajo-creado" : "trabajo-reintentado", { estado: job.status, ...(resultado.ok ? {} : { motivo: resultado.motivo }) });
+    deps.registrar(reserva.outcome === "created" ? "trabajo-creado" : "trabajo-reintentado", {
+      estado: job.status,
+      ...(resultado.ok ? {} : { motivo: resultado.motivo }),
+      // Sin `svgPlacas` en el cuerpo, la línea es la de antes de R4 (contrato v1).
+      ...(envio.svgPlacas.tipo === "ausente" ? {} : { svg: svg.svg.estado }),
+      ...(svg.svg.estado === "error" ? { motivoSvg: svg.motivo } : {}),
+    });
     return respuestaDeTrabajo(job, reserva.outcome === "created" ? 201 : 200);
   } catch (e) {
     // Un error inesperado (p. ej. la base) no deja el envío trabado en `inProgress`.

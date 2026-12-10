@@ -2,7 +2,8 @@
 // contraseñas, cookies, cuerpos de mensajes ni URLs (la query de una URL firmada es una credencial). TIE-19 lo
 // verifica sobre un flujo completo.
 
-export type CampoDeRegistro = "motivo" | "estado" | "error" | "archivo" | "status";
+// R4-D: `svg` (ausente, guardado, error) y `motivoSvg` (url-…, descarga-…, sha256, sin-svg…; nunca la URL ni el nombre).
+export type CampoDeRegistro = "motivo" | "estado" | "error" | "archivo" | "status" | "svg" | "motivoSvg";
 
 export type Campos = Partial<Record<CampoDeRegistro, string | number | boolean>>;
 

@@ -28,11 +28,11 @@ export class JwksNoDisponible extends Error {
 /** IE-7: no se pudo descargar un archivo de su URL firmada. `reintentable` = red, tiempo agotado o 5xx. */
 export class DescargaFallida extends Error {
   constructor(
-    readonly archivo: "modelo" | "csv",
+    readonly archivo: "modelo" | "csv" | "svg",
     readonly detalle: "red" | "tiempo-agotado" | "demasiado-grande" | `http-${number}`,
     options: { cause?: unknown } = {},
   ) {
-    super(`No se pudo descargar ${archivo === "modelo" ? "el modelo" : "el CSV"} (${detalle}).`, options);
+    super(`No se pudo descargar ${archivo === "modelo" ? "el modelo" : archivo === "csv" ? "el CSV" : "el diagrama de placas"} (${detalle}).`, options);
     this.name = "DescargaFallida";
   }
 

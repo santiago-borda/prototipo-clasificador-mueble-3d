@@ -13,6 +13,8 @@
 //   ERP_TIMEOUT_MS      tiempo máximo de cada llamada saliente (JWKS, descargas, login). Por defecto 8000.
 //   ERP_ZIP_MAX_BYTES   tope del zip del modelo (por defecto 20 MB) y de lo que descomprime.
 //   ERP_CSV_MAX_BYTES   tope del CSV (por defecto 5 MB).
+//   ERP_SVG_MAX_BYTES   tope del diagrama de placas (`svgPlacas`, R4 A-09; por defecto 5 MB): del archivo descargado
+//                       (zip o SVG suelto) y de la suma de todo lo que el zip descomprime. Es también el del almacén.
 
 import { origenWebDelEntorno, parsearOrigen } from "@/lib/erp/origenes";
 import { ConfiguracionErpInvalida, ErpSimuladoEnProduccionError, LoginDirectoEnProduccionError } from "./errores";
@@ -31,10 +33,14 @@ export interface ConfigErp {
   timeoutMs: number;
   zipMaxBytes: number;
   csvMaxBytes: number;
+  /** R4 A-09: `ERP_SVG_MAX_BYTES`. */
+  svgMaxBytes: number;
 }
 
 export const ERP_SIMULADO_URL_POR_DEFECTO = "http://127.0.0.1:4010";
 export const CSV_MAX_BYTES_POR_DEFECTO = 5 * 1024 * 1024;
+/** R4 A-09: el SVG del gabinete pesa 3,3 KB. ASUMIDO hasta U-erp-real. */
+export const SVG_MAX_BYTES_POR_DEFECTO = 5 * 1024 * 1024;
 
 type Env = Record<string, string | undefined>;
 
@@ -99,6 +105,7 @@ export function leerConfigErp(env: Env = process.env): ConfigErp | null {
     timeoutMs: enteroPositivo(env, "ERP_TIMEOUT_MS", 8000),
     zipMaxBytes: enteroPositivo(env, "ERP_ZIP_MAX_BYTES", ZIP_MAX_BYTES_POR_DEFECTO),
     csvMaxBytes: enteroPositivo(env, "ERP_CSV_MAX_BYTES", CSV_MAX_BYTES_POR_DEFECTO),
+    svgMaxBytes: enteroPositivo(env, "ERP_SVG_MAX_BYTES", SVG_MAX_BYTES_POR_DEFECTO),
   };
 
   if (modo === "simulado") {

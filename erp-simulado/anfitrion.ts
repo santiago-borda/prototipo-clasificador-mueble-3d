@@ -1,7 +1,7 @@
 // IE-13: página /anfitrion del ERP simulado. Hace de frontend del ERP según el contrato UCP v1 §5 (reemplaza al
 // host-erp.html, que Casa Mueble no mandó): embebe {UCP}/erp/proyectos/{uuid}, responde `ucp:listo` con
 // `erp:sesion`, manda `erp:token` antes de cada vencimiento y ajusta el alto con `ucp:alto`.
-// Botones: «Enviar a UCP» (y variantes con error), renovar ya, token de otro usuario, tenant distinto, dejar de renovar
+// Botones: «Enviar a UCP» (con svgPlacas; y variantes con error), «Enviar sin SVG» (R4-04), renovar ya, token de otro usuario, tenant distinto, dejar de renovar
 // (la sesión vence a los `vence` + 60 s), tema y recargar. La página nunca muestra ni registra el token.
 
 import type { ProyectoSimulado, UsuarioSimulado } from "./erp";
@@ -58,6 +58,7 @@ export function paginaAnfitrion(o: {
     <button id="enviar-sin-dae">Enviar zip sin .dae</button>
     <button id="enviar-ajena">Enviar con URL ajena</button>
     <button id="enviar-csv-malo">Enviar con CSV con problemas</button>
+    <button id="enviar-sin-svg">Enviar sin SVG</button>
   </div>
   <div class="controles">
     <button id="renovar">Renovar el token ya</button>
@@ -153,6 +154,7 @@ export function paginaAnfitrion(o: {
   document.getElementById("enviar-sin-dae").onclick = function () { enviar("sin-dae"); };
   document.getElementById("enviar-ajena").onclick = function () { enviar("url-ajena"); };
   document.getElementById("enviar-csv-malo").onclick = function () { enviar("csv-con-problemas"); };
+  document.getElementById("enviar-sin-svg").onclick = function () { enviar("sin-svg"); };
   document.getElementById("renovar").onclick = function () { renovar(); };
   document.getElementById("otro").onclick = function () {
     const otro = USUARIOS.find(function (u) { return u.sub !== usuario.value; });

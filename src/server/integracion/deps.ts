@@ -4,6 +4,7 @@
 // Los archivos de los envíos van donde diga FILE_STORE (S3-I1, src/server/archivos.ts); vacía, en la base.
 
 import { randomUUID } from "node:crypto";
+import type { LimitesAlmacen } from "@/files/almacen";
 import { almacenDesdeEntorno } from "@/server/archivos";
 import { getPersistence } from "@/server/datos";
 import { leerConfigErp, type ConfigErp } from "@/server/erp/config";
@@ -34,13 +35,18 @@ function validadorPara(config: ConfigErp): ValidarToken {
   return v;
 }
 
+/** S3-I7 y R4 §6.4: los topes de la integración que también aplica el almacén (para no rechazar lo ya aceptado). */
+export function limitesDelAlmacen(config: ConfigErp): LimitesAlmacen {
+  return { zipMaxBytes: config.zipMaxBytes, csvMaxBytes: config.csvMaxBytes, svgMaxBytes: config.svgMaxBytes };
+}
+
 /** Dependencias de la integración. Lanza `IntegracionApagadaError` si `ERP_WEB_ORIGEN` está vacía. */
 export async function depsIntegracion(env: Record<string, string | undefined> = process.env): Promise<DepsIntegracion> {
   const config = leerConfigErp(env);
   if (!config) throw new IntegracionApagadaError();
   const persistence = await getPersistence();
   return {
-    persistence: { ...persistence, almacen: almacenDesdeEntorno(env, persistence, { zipMaxBytes: config.zipMaxBytes, csvMaxBytes: config.csvMaxBytes }) },
+    persistence: { ...persistence, almacen: almacenDesdeEntorno(env, persistence, limitesDelAlmacen(config)) },
     config,
     validarToken: validadorPara(config),
     fetchImpl: fetch,

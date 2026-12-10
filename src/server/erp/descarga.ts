@@ -24,7 +24,7 @@ export function motivoUrlRechazada(texto: string, origenes: readonly string[], o
 }
 
 export interface OpcionesDescarga {
-  archivo: "modelo" | "csv";
+  archivo: "modelo" | "csv" | "svg";
   maxBytes: number;
   timeoutMs: number;
   fetchImpl?: typeof fetch;

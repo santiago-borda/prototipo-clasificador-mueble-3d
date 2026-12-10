@@ -2,12 +2,14 @@
 // IE-7 / TIE-14 (lectura del zip, node:zlib), IE-7 (descarga con tope) e IE-13 (ERP simulado y anfitrión).
 // Sin red: el fetch se inyecta.
 
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { DescargaFallida } from "@/server/erp/errores";
 import { descargar, motivoUrlRechazada } from "@/server/erp/descarga";
 import { extraerDae, leerZip, rutaInsegura, ZipInvalidoError, type MotivoZipInvalido } from "@/server/erp/zip";
+import { crearErpSimulado } from "../../erp-simulado/erp";
 import { crearZip } from "../../erp-simulado/zip";
-import { ANA, BASE_ERP, CARLA, crearEntorno, DAE_OLMO, P_OLMO, UCP } from "../helpers/erp";
+import { ANA, BASE_ERP, CARLA, crearEntorno, DAE_OLMO, P_OLMO, SVGS_SINTETICOS, UCP } from "../helpers/erp";
 
 function motivo(fn: () => unknown): MotivoZipInvalido | "sin-error" {
   try {
@@ -156,6 +158,44 @@ describe("IE-13: ERP simulado", () => {
     expect(r.cuerpo.estado).toBe("success");
     const malo = (await (await enviar({ usuario: ANA.sub, proyecto: P_OLMO.uuid, variante: "sha256-malo" })).json()) as { status: number };
     expect(malo.status).toBe(422);
+  });
+
+  it("TR4-03 (R4-04): «Enviar a UCP» manda svgPlacas (objeto con el zip sintético y su sha256); «Enviar sin SVG» no lo manda", async () => {
+    const enviados: Record<string, unknown>[] = [];
+    const sim = crearErpSimulado({
+      daeOlmo: DAE_OLMO,
+      svgsPlacas: SVGS_SINTETICOS,
+      origenUcp: UCP,
+      base: BASE_ERP,
+      enviarAUcp: async (r) => {
+        enviados.push((await r.json()) as Record<string, unknown>);
+        return new Response(JSON.stringify({ trabajoUuid: "x", estado: "success" }), { status: 201 });
+      },
+    });
+    const enviar = (cuerpo: unknown) => sim.manejar(new Request(`${BASE_ERP}/simulado/enviar`, { method: "POST", body: JSON.stringify(cuerpo) }));
+    expect((await enviar({ usuario: ANA.sub, proyecto: P_OLMO.uuid })).status).toBe(200);
+    const svgPlacas = enviados[0].svgPlacas as { url: string; nombre: string; version: number; sha256: string };
+    expect(Object.keys(svgPlacas).sort()).toEqual(["nombre", "sha256", "url", "version"]);
+    expect(svgPlacas.url.startsWith(`${BASE_ERP}/blob/diagrama-placas.zip?exp=`)).toBe(true);
+    expect(svgPlacas).toMatchObject({ nombre: "diagrama-placas.zip", version: 1 });
+    // El blob sirve un zip real con las dos placas del fixture sintético, y el sha256 es el suyo.
+    const zip = new Uint8Array(await (await sim.manejar(new Request(svgPlacas.url))).arrayBuffer());
+    expect(createHash("sha256").update(zip).digest("hex")).toBe(svgPlacas.sha256);
+    const entradas = leerZip(zip, { maxBytes: 1024 * 1024 });
+    expect(entradas.map((e) => e.nombre)).toEqual(SVGS_SINTETICOS.map((s) => s.nombre));
+    expect(entradas.every((e, i) => Buffer.from(e.datos).equals(Buffer.from(SVGS_SINTETICOS[i].datos)))).toBe(true);
+    // Las variantes de error también lo mandan (el ERP lo manda siempre); «sin-svg», no.
+    await enviar({ usuario: ANA.sub, proyecto: P_OLMO.uuid, variante: "sha256-malo" });
+    expect(enviados[1]).toHaveProperty("svgPlacas");
+    await enviar({ usuario: ANA.sub, proyecto: P_OLMO.uuid, variante: "sin-svg" });
+    expect(enviados[2]).not.toHaveProperty("svgPlacas");
+    expect(enviados[2].modelo).toBeDefined();
+    // cuerpoEnvio (lo que usan las pruebas) no lo manda salvo que se pida.
+    expect(sim.cuerpoEnvio(P_OLMO.uuid)).not.toHaveProperty("svgPlacas");
+    expect(sim.cuerpoEnvio(P_OLMO.uuid, { conSvg: true })).toHaveProperty("svgPlacas");
+    const html = await (await sim.manejar(new Request(`${BASE_ERP}/anfitrion?proyecto=${P_OLMO.uuid}`))).text();
+    expect(html).toContain("Enviar sin SVG");
+    expect(html).toContain('enviar("sin-svg")');
   });
 
   it("/anfitrion embebe /erp/proyectos/{uuid} del origen de UCP, manda erp:sesion y erp:token y no muestra tokens", async () => {

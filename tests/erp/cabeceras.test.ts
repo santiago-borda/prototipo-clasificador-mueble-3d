@@ -2,10 +2,13 @@
 // TIE-11 (framing, IE-6), IE-12 (variables de entorno) y TIE-20 (prohibido en producción), de
 // docs/spec-integracion-erp-minima.md v0.3 §6.
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { frameAncestors, OrigenErpInvalidoError, origenWebDelEntorno, parsearOrigen, reglasDeFraming, type ReglaDeCabeceras } from "@/lib/erp/origenes";
 import { leerConfigErp, validarConfiguracionAlArrancar } from "@/server/erp/config";
 import { ConfiguracionErpInvalida, ErpSimuladoEnProduccionError, LoginDirectoEnProduccionError } from "@/server/erp/errores";
+import { limitesDelAlmacen } from "@/server/integracion/deps";
 
 /** Coincidencia de `source` de Next para las formas que usamos: exacta o `/<prefijo>/:path*` (cero o más segmentos). */
 function coincide(source: string, ruta: string): boolean {
@@ -116,6 +119,7 @@ describe("IE-12: configuración de la integración", () => {
       timeoutMs: 8000,
       zipMaxBytes: 20 * 1024 * 1024,
       csvMaxBytes: 5 * 1024 * 1024,
+      svgMaxBytes: 5 * 1024 * 1024,
     });
   });
 
@@ -162,6 +166,19 @@ describe("IE-12: configuración de la integración", () => {
     expect(leerConfigErp({ ...QA, ERP_TIMEOUT_MS: "1500", ERP_ZIP_MAX_BYTES: "1000", ERP_CSV_MAX_BYTES: "10" })).toMatchObject({ timeoutMs: 1500, zipMaxBytes: 1000, csvMaxBytes: 10 });
     expect(() => leerConfigErp({ ...QA, ERP_TIMEOUT_MS: "0" })).toThrow(/ERP_TIMEOUT_MS/);
     expect(() => leerConfigErp({ ...QA, ERP_ZIP_MAX_BYTES: "1.5" })).toThrow(/ERP_ZIP_MAX_BYTES/);
+  });
+
+  it("TR4-02 (R4-03): ERP_SVG_MAX_BYTES, entero > 0 validado como los otros topes; por defecto 5 MB; en .env.example sin valor; llega al almacén", () => {
+    expect(leerConfigErp(QA)?.svgMaxBytes).toBe(5 * 1024 * 1024);
+    expect(leerConfigErp({ ...QA, ERP_SVG_MAX_BYTES: "2048" })?.svgMaxBytes).toBe(2048);
+    expect(leerConfigErp({ ...QA, ERP_MODO: "simulado", ERP_SVG_MAX_BYTES: "4096" })?.svgMaxBytes).toBe(4096);
+    for (const malo of ["0", "-1", "1.5", "cinco"]) {
+      expect(() => leerConfigErp({ ...QA, ERP_SVG_MAX_BYTES: malo })).toThrow(/ERP_SVG_MAX_BYTES/);
+      expect(() => validarConfiguracionAlArrancar({ ...QA, ERP_SVG_MAX_BYTES: malo })).toThrow(ConfiguracionErpInvalida);
+    }
+    const ejemplo = readFileSync(path.resolve(__dirname, "..", "..", ".env.example"), "utf8");
+    expect(ejemplo).toMatch(/^ERP_SVG_MAX_BYTES=$/m);
+    expect(limitesDelAlmacen(leerConfigErp({ ...QA, ERP_SVG_MAX_BYTES: "2048" })!)).toEqual({ zipMaxBytes: 20 * 1024 * 1024, csvMaxBytes: 5 * 1024 * 1024, svgMaxBytes: 2048 });
   });
 
   it("sin ERP_WEB_ORIGEN: apagada (null), aunque falte todo lo demás", () => {

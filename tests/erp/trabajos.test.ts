@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getModelo, getProyecto, getProyectos, postIngresar, postRenovar, postSesion } from "@/server/integracion/api";
 import { mensajeListadoLeido } from "@/lib/csv-ocl/envio";
 import { postTrabajo, getTrabajo } from "@/server/integracion/trabajos";
+import type { ConfigErp } from "@/server/erp/config";
 
 import { crearZip } from "../../erp-simulado/zip";
 import { ANA, BASE_ERP, BRUNO, CARLA, cookieDe, crearEntorno, DAE_OLMO, get, P_OLMO, P_OTRA, P_SIN_ENVIAR, post, type Entorno } from "../helpers/erp";
@@ -318,70 +319,239 @@ describe("TIE-16: el tenant del cuerpo o de la URL se ignora", () => {
   });
 });
 
-describe("TIE-23: svgPlacas, que no está en el contrato v1, se acepta y se ignora (IE-I19 a IE-I22)", () => {
-  /** Va en la URL y en el nombre del zip: no puede aparecer en lo descargado ni en el trabajo guardado. */
-  const MARCA = "placas-svg";
-  const SHA_SVG = "ab".repeat(32);
-  const URL_PERMITIDA = `${BASE_ERP}/blob/${MARCA}.zip?sig=firma`;
+describe("TIE-23: svgPlacas (spec R4 §7: IE-I19 ampliada, IE-I20 a IE-I22 enmendadas por R4-D)", () => {
+  /** Nombre del zip de placas del simulado: va en la URL; puede quedar en el nombre del SVG, nunca en el trabajo. */
+  const MARCA = "diagrama-placas";
+  const SHA_FALSO = "ab".repeat(32);
   const URL_AJENA = `https://blob.ajeno.example/${MARCA}.zip?sig=firma`;
+  const FIN = "Volvé a enviar el proyecto desde el ERP.";
   const LINEA_BASE = { status: 201, cuerpo: { trabajoUuid: expect.stringMatching(/^[0-9a-f-]{36}$/), estado: "success" } };
 
-  /** Entorno que anota cada URL que la app le pide a `fetch` para descargar. */
-  function entornoQueAnota() {
+  type Servir = () => Response | Promise<Response>;
+  /**
+   * Entorno que anota cada URL que la app le pide a `fetch`. `servir` responde por ruta (`/prueba/<nombre>`, del
+   * origen permitido) sin pasar por el simulado: zips armados en la prueba, 5xx o red caída.
+   */
+  function entornoQueAnota(opciones: { servir?: Record<string, Servir>; config?: Partial<ConfigErp> } = {}) {
     const pedidas: string[] = [];
     const e = crearEntorno({
+      config: opciones.config,
       fetchApp: (fetchSim) => async (input, init) => {
         pedidas.push(String(input));
-        return fetchSim(input, init);
+        const servir = opciones.servir?.[new URL(String(input)).pathname];
+        return servir ? servir() : fetchSim(input, init);
       },
     });
     return { e, pedidas };
   }
-  const urlsDelContrato = (c: Record<string, unknown>) => [(c.modelo as { url: string }).url, (c.csv as { url: string }).url].sort();
-  const trabajoGuardado = async (e: Entorno, trabajoUuid: unknown) => {
-    const tenant = (await e.deps.persistence.tenants.findErpTenant(ANA.tenantId))!;
-    return (await e.deps.persistence.jobs.get(tenant.id, String(trabajoUuid)))!;
-  };
+  const urlsDelContrato = (c: Record<string, unknown>) => [(c.modelo as { url: string }).url, (c.csv as { url: string }).url];
+  const tenantDe = async (e: Entorno) => (await e.deps.persistence.tenants.findErpTenant(ANA.tenantId))!;
+  const trabajoGuardado = async (e: Entorno, trabajoUuid: unknown) => (await e.deps.persistence.jobs.get((await tenantDe(e)).id, String(trabajoUuid)))!;
+  const svgDe = async (e: Entorno, trabajoUuid: unknown) => e.deps.persistence.jobs.getSvg((await tenantDe(e)).id, String(trabajoUuid));
+  const guardadoEnAlmacen = async (e: Entorno, bytes: Uint8Array) => (await e.deps.persistence.almacen.leer((await tenantDe(e)).id, await sha256(bytes))) !== null;
+  const respuesta = (datos: Uint8Array) => new Response(datos.slice().buffer as ArrayBuffer, { status: 200 });
 
-  it("línea base: sin svgPlacas, 201 {trabajoUuid, estado: success}", async () => {
+  /** Envía el Olmo con `svgPlacas` y comprueba que la respuesta es la de la línea base (IE-I19 ampliada). */
+  async function enviarConSvg(e: Entorno, svgPlacas: unknown, extra: Record<string, unknown> = {}) {
+    const cuerpo: Record<string, unknown> = { ...e.sim.cuerpoEnvio(P_OLMO.uuid), ...extra, svgPlacas };
+    const { r, cuerpo: resp } = await enviar(e, cuerpo);
+    expect({ status: r.status, cuerpo: resp }).toEqual(LINEA_BASE);
+    return { cuerpo, resp, svg: await svgDe(e, resp.trabajoUuid) };
+  }
+
+  /** TIE-23n: todo `error` del SVG lleva la causa y termina pidiendo reenviar desde el ERP (A-07). */
+  function esError(svg: Awaited<ReturnType<typeof svgDe>>, causa: string | RegExp) {
+    expect(svg.estado).toBe("error");
+    const mensaje = (svg as { mensaje: string }).mensaje;
+    expect(mensaje).toMatch(causa);
+    expect(mensaje.endsWith(FIN)).toBe(true);
+    expect(mensaje).not.toMatch(/https?:\/\/|sig=|exp=/);
+    expect((svg as { sha256: string | null }).sha256).toBeNull();
+  }
+
+  /** Zip cuyo directorio central declara para su (última) entrada otro tamaño descomprimido (TIE-23m). */
+  function conTamanoDeclarado(zip: Uint8Array, tam: number): Uint8Array {
+    const copia = zip.slice();
+    const v = new DataView(copia.buffer);
+    for (let o = copia.length - 22; o >= 0; o -= 1) {
+      if (v.getUint32(o, true) === 0x02014b50) {
+        v.setUint32(o + 24, tam, true);
+        return copia;
+      }
+    }
+    throw new Error("zip sin directorio central");
+  }
+
+  it("línea base: sin svgPlacas, 201 {trabajoUuid, estado: success}, descarga solo modelo y CSV, svg ausente", async () => {
     const { e, pedidas } = entornoQueAnota();
     const cuerpo = e.sim.cuerpoEnvio(P_OLMO.uuid);
     expect(cuerpo).not.toHaveProperty("svgPlacas");
     const { r, cuerpo: resp } = await enviar(e, cuerpo);
     expect({ status: r.status, cuerpo: resp }).toEqual(LINEA_BASE);
-    expect(pedidas.sort()).toEqual(urlsDelContrato(cuerpo));
+    expect(pedidas.sort()).toEqual(urlsDelContrato(cuerpo).sort());
+    expect(await svgDe(e, resp.trabajoUuid)).toEqual({ estado: "ausente" });
   });
 
-  it.each([
-    ["null", null],
-    ["string con una URL del host del blob permitido", URL_PERMITIDA],
-    ["objeto {url, nombre, version, sha256}", { url: URL_PERMITIDA, nombre: `${MARCA}.zip`, version: 7, sha256: SHA_SVG }],
-    ["string con una URL fuera de ERP_BLOB_ORIGENES (no es 400 url-rechazada)", URL_AJENA],
-  ])("svgPlacas %s: misma respuesta que la línea base, sin descargarlo ni guardarlo", async (_caso, svgPlacas) => {
+  it("null: igual que la línea base, sin descargar ni guardar; svg ausente", async () => {
     const { e, pedidas } = entornoQueAnota();
-    expect(e.deps.config.blobOrigenes).not.toContain(new URL(URL_AJENA).origin);
-    const cuerpo: Record<string, unknown> = { ...e.sim.cuerpoEnvio(P_OLMO.uuid), svgPlacas };
-    const { r, cuerpo: resp } = await enviar(e, cuerpo);
-    expect({ status: r.status, cuerpo: resp }).toEqual(LINEA_BASE);
-    // La descarga recibe las URLs de modelo y csv, y ninguna otra.
-    expect(pedidas.sort()).toEqual(urlsDelContrato(cuerpo));
+    const { cuerpo, svg } = await enviarConSvg(e, null);
+    expect(pedidas.sort()).toEqual(urlsDelContrato(cuerpo).sort());
+    expect(svg).toEqual({ estado: "ausente" });
+  });
+
+  it("string con una URL del blob permitido: se descarga después del modelo y el CSV y se guarda; sha256 calculado, «sin verificar»", async () => {
+    const { e, pedidas } = entornoQueAnota();
+    const url = e.sim.urlFirmada(`${MARCA}.zip`);
+    const { cuerpo, resp, svg } = await enviarConSvg(e, url);
+    expect(pedidas).toEqual([...urlsDelContrato(cuerpo), url]);
+    expect(svg).toEqual({ estado: "guardado", sha256: await sha256(e.sim.zipPlacas), nombre: `${MARCA}.zip`, version: null, mensaje: expect.stringMatching(/sin verificar/) });
+    expect(await guardadoEnAlmacen(e, e.sim.zipPlacas)).toBe(true);
+    // El trabajo (lo que sirve GET /api/trabajos/{uuid}) no cambia: ni la URL, ni su firma, ni el nombre del SVG.
     const guardado = JSON.stringify(await trabajoGuardado(e, resp.trabajoUuid));
-    expect(guardado).toContain(String(resp.trabajoUuid)); // se serializó el trabajo, no un vacío
-    expect(guardado).not.toContain("svgPlacas");
-    expect(guardado).not.toContain(MARCA);
-    expect(guardado).not.toContain(SHA_SVG);
+    expect(guardado).toContain(String(resp.trabajoUuid));
+    for (const prohibido of ["svgPlacas", MARCA, "sig=", "/blob/"]) expect(guardado).not.toContain(prohibido);
   });
 
-  it("reenvío del mismo envioUuid con svgPlacas: 200 con el mismo trabajo, sin descargar", async () => {
+  it("objeto {url, nombre, version, sha256} con el sha256 del zip servido: guardado con su versión, sin aviso", async () => {
+    const { e } = entornoQueAnota();
+    const svgPlacas = { url: e.sim.urlFirmada(`${MARCA}.zip`), nombre: "placas del proyecto.zip", version: 7, sha256: await sha256(e.sim.zipPlacas) };
+    const { svg } = await enviarConSvg(e, svgPlacas);
+    expect(svg).toEqual({ estado: "guardado", sha256: svgPlacas.sha256, nombre: "placas del proyecto.zip", version: 7, mensaje: null });
+    expect(await guardadoEnAlmacen(e, e.sim.zipPlacas)).toBe(true);
+  });
+
+  it("objeto con el sha256 falso de 5566d2a: 201 igual, svg en error («no coincide con su sha256») y nada guardado", async () => {
+    const { e } = entornoQueAnota();
+    const { svg } = await enviarConSvg(e, { url: e.sim.urlFirmada(`${MARCA}.zip`), nombre: `${MARCA}.zip`, version: 7, sha256: SHA_FALSO });
+    esError(svg, /no coincide con su sha256/);
+    expect(svg).toMatchObject({ nombre: `${MARCA}.zip`, version: 7 });
+    expect(await guardadoEnAlmacen(e, e.sim.zipPlacas)).toBe(false);
+  });
+
+  it("string con una URL fuera de ERP_BLOB_ORIGENES, o http: 201 sin descargarla; svg en error (url-rechazada) sin la URL", async () => {
+    for (const url of [URL_AJENA, `http://blob.ajeno.example/${MARCA}.zip?sig=firma`]) {
+      const { e, pedidas } = entornoQueAnota();
+      expect(e.deps.config.blobOrigenes).not.toContain(new URL(url).origin);
+      const { cuerpo, svg } = await enviarConSvg(e, url);
+      expect(pedidas.sort()).toEqual(urlsDelContrato(cuerpo).sort());
+      esError(svg, /url-rechazada/);
+      expect(JSON.stringify(svg)).not.toContain("ajeno");
+    }
+  });
+
+  it("reenvío del mismo envioUuid con svgPlacas: 200 con el mismo trabajo, sin descargar nada (tampoco el SVG)", async () => {
     const { e, pedidas } = entornoQueAnota();
-    const cuerpo: Record<string, unknown> = { ...e.sim.cuerpoEnvio(P_OLMO.uuid), svgPlacas: URL_PERMITIDA };
+    const cuerpo: Record<string, unknown> = { ...e.sim.cuerpoEnvio(P_OLMO.uuid), svgPlacas: e.sim.urlFirmada(`${MARCA}.zip`) };
     const primero = await enviar(e, cuerpo);
     expect(primero.r.status).toBe(201);
     const antes = pedidas.length;
+    const svgAntes = await svgDe(e, primero.cuerpo.trabajoUuid);
     const segundo = await enviar(e, cuerpo);
     expect(segundo.r.status).toBe(200);
     expect(segundo.cuerpo).toEqual(primero.cuerpo);
     expect(pedidas).toHaveLength(antes);
+    expect(await svgDe(e, primero.cuerpo.trabajoUuid)).toEqual(svgAntes);
+  });
+
+  it("TIE-23f: zip sin ningún .svg → error («el zip no trae ningún .svg»)", async () => {
+    const zip = crearZip([{ nombre: "LEEME.txt", datos: "sin placas" }, { nombre: "placa.svg.bak", datos: "<svg/>" }]);
+    const { e } = entornoQueAnota({ servir: { "/prueba/sin-svg.zip": () => respuesta(zip) } });
+    const { svg } = await enviarConSvg(e, `${BASE_ERP}/prueba/sin-svg.zip`);
+    esError(svg, /el zip no trae ningún \.svg/);
+    expect(await guardadoEnAlmacen(e, zip)).toBe(false);
+  });
+
+  it.each([
+    ["HTTP 500", () => new Response("", { status: 500 })],
+    ["HTTP 503", () => new Response("", { status: 503 })],
+    ["HTTP 403 (URL vencida)", () => new Response("", { status: 403 })],
+    ["red caída", () => Promise.reject(new TypeError("fetch failed"))],
+  ] as [string, Servir][])("TIE-23g: la descarga del SVG falla (%s) → 201 (no 503), error («no se pudo descargar»)", async (_caso, servir) => {
+    const { e } = entornoQueAnota({ servir: { "/prueba/placas.zip": servir } });
+    const { resp, svg } = await enviarConSvg(e, `${BASE_ERP}/prueba/placas.zip`);
+    esError(svg, /no se pudo descargar/i);
+    expect((await trabajoGuardado(e, resp.trabajoUuid)).status).toBe("success");
+  });
+
+  it.each([
+    ["un número", 42],
+    ["un booleano", true],
+    ["un array", [`${BASE_ERP}/prueba/placas.zip`]],
+    ["un objeto sin url", { nombre: "placas.zip", version: 1 }],
+    ["un objeto con url vacía", { url: "" }],
+    ["un objeto con un sha256 que no es hexadecimal de 64", { url: `${BASE_ERP}/prueba/placas.zip`, sha256: "xyz" }],
+    ["un objeto con version 0", { url: `${BASE_ERP}/prueba/placas.zip`, version: 0 }],
+    ["un objeto con nombre vacío", { url: `${BASE_ERP}/prueba/placas.zip`, nombre: " " }],
+    ["un string de más de 4096 caracteres", `${BASE_ERP}/prueba/${"x".repeat(4100)}.zip`],
+  ])("TIE-23h: forma no reconocida (%s) → 201, error (forma-no-reconocida), sin descargar", async (_caso, svgPlacas) => {
+    const { e, pedidas } = entornoQueAnota();
+    const { cuerpo, svg } = await enviarConSvg(e, svgPlacas);
+    expect(pedidas.sort()).toEqual(urlsDelContrato(cuerpo).sort());
+    esError(svg, /forma-no-reconocida/);
+  });
+
+  it("TIE-23i: un SVG más grande que ERP_SVG_MAX_BYTES → error («más grande que el máximo»), nada guardado", async () => {
+    const { e } = entornoQueAnota({ config: { svgMaxBytes: 200 } });
+    expect(e.sim.zipPlacas.length).toBeGreaterThan(200);
+    const { svg } = await enviarConSvg(e, e.sim.urlFirmada(`${MARCA}.zip`));
+    esError(svg, /más grande que el máximo/);
+    expect(await guardadoEnAlmacen(e, e.sim.zipPlacas)).toBe(false);
+  });
+
+  it("TIE-23j: un SVG suelto (no zip) válido → guardado con el sha256 del .svg", async () => {
+    const { e } = entornoQueAnota();
+    const { svg } = await enviarConSvg(e, { url: e.sim.urlFirmada("diagrama-placa.svg"), sha256: await sha256(e.sim.svgPlacaSuelta) });
+    expect(svg).toEqual({ estado: "guardado", sha256: await sha256(e.sim.svgPlacaSuelta), nombre: "diagrama-placa.svg", version: null, mensaje: null });
+    expect(await guardadoEnAlmacen(e, e.sim.svgPlacaSuelta)).toBe(true);
+  });
+
+  it("TIE-23k: reintento de un `failed` con svgPlacas: descarga el SVG de nuevo y actualiza el estado del SVG", async () => {
+    const { e, pedidas } = entornoQueAnota();
+    const envioUuid = "7f6d0000-0000-4000-8000-00000000023b";
+    const svgPlacas = e.sim.urlFirmada(`${MARCA}.zip`);
+    const malo = await enviar(e, { ...e.sim.cuerpoEnvio(P_OLMO.uuid, { variante: "csv-con-problemas", envioUuid }), svgPlacas });
+    expect(malo.r.status).toBe(422);
+    // Un trabajo `failed` no recibe el SVG (los archivos se guardan solo con `success`): queda ausente.
+    expect(await svgDe(e, malo.cuerpo.trabajoUuid)).toEqual({ estado: "ausente" });
+    expect(pedidas).not.toContain(svgPlacas);
+    const bueno = await enviar(e, { ...e.sim.cuerpoEnvio(P_OLMO.uuid, { envioUuid }), svgPlacas });
+    expect(bueno.r.status).toBe(200);
+    expect(bueno.cuerpo.trabajoUuid).toBe(malo.cuerpo.trabajoUuid);
+    expect(pedidas.filter((u) => u === svgPlacas)).toHaveLength(1);
+    expect(await svgDe(e, bueno.cuerpo.trabajoUuid)).toMatchObject({ estado: "guardado", sha256: await sha256(e.sim.zipPlacas) });
+  });
+
+  it("TIE-23l: ningún registro trae la URL del SVG, su query, su nombre ni su sha256", async () => {
+    const { e } = entornoQueAnota({ servir: { "/prueba/caido.zip": () => new Response("", { status: 500 }) } });
+    const casos: unknown[] = [
+      e.sim.urlFirmada(`${MARCA}.zip`),
+      { url: e.sim.urlFirmada(`${MARCA}.zip`), nombre: `${MARCA}.zip`, version: 2, sha256: SHA_FALSO },
+      URL_AJENA,
+      `${BASE_ERP}/prueba/caido.zip`,
+      42,
+    ];
+    for (const svgPlacas of casos) await enviarConSvg(e, svgPlacas);
+    expect(e.registros.length).toBeGreaterThanOrEqual(casos.length);
+    // Lista cerrada de campos (IE-15, como TIE-19), con los dos de R4-D.
+    for (const linea of e.registros) expect(linea).toMatch(/^ucp:erp [a-z-]+( (archivo|error|estado|motivo|motivoSvg|status|svg)=[A-Za-z0-9._:-]+)*$/);
+    expect(e.registros.filter((l) => l.startsWith("ucp:erp trabajo-creado")).map((l) => /svg=([a-z]+)/.exec(l)?.[1])).toEqual(["guardado", "error", "error", "error", "error"]);
+    const todo = e.registros.join("\n");
+    for (const prohibido of [MARCA, "sig=", "exp=", "/blob/", "/prueba/", "ajeno", SHA_FALSO, await sha256(e.sim.zipPlacas)]) expect(todo).not.toContain(prohibido);
+  });
+
+  it("TIE-23m: zip con una entrada que declara menos de lo que descomprime, o cuya suma declarada pasa el tope → error, nada guardado", async () => {
+    const svg = new TextEncoder().encode(`<svg>${" ".repeat(3000)}</svg>`);
+    const mentiroso = conTamanoDeclarado(crearZip([{ nombre: "placa-1.svg", datos: svg }]), 100);
+    const declaraDeMas = crearZip([{ nombre: "placa-1.svg", datos: svg }]); // 3011 bytes declarados, ~50 comprimidos
+    const { e } = entornoQueAnota({
+      config: { svgMaxBytes: 2000 },
+      servir: { "/prueba/mentiroso.zip": () => respuesta(mentiroso), "/prueba/grande.zip": () => respuesta(declaraDeMas) },
+    });
+    expect(declaraDeMas.length).toBeLessThan(2000);
+    esError((await enviarConSvg(e, `${BASE_ERP}/prueba/mentiroso.zip`)).svg, /no es un zip válido/);
+    esError((await enviarConSvg(e, `${BASE_ERP}/prueba/grande.zip`)).svg, /más grande que el máximo/);
+    expect(await guardadoEnAlmacen(e, mentiroso)).toBe(false);
+    expect(await guardadoEnAlmacen(e, declaraDeMas)).toBe(false);
   });
 });
 

@@ -3,9 +3,12 @@
 //   - Auth: firma access tokens RS256 con una clave generada al arrancar (node:crypto) y sirve su JWKS y su
 //     descubrimiento. Claims: iss, sub, tenant_id, iat, nbf, exp (15 min por defecto), sin audiencia.
 //   - Login de desarrollo (guía §1): POST /api/session/login → `{ success, data: { accessToken } }`.
-//   - Blob: URLs firmadas (`?exp=&sig=`, HMAC, vencen a los 15 min) del zip del Olmo y de un CSV de piezas.
+//   - Blob: URLs firmadas (`?exp=&sig=`, HMAC, vencen a los 15 min) del zip del Olmo, de un CSV de piezas y (R4-04)
+//     del diagrama de placas: un zip con los SVG que recibe (`diagrama-placas.zip`) y el primero suelto
+//     (`diagrama-placa.svg`).
 //   - «Enviar a UCP»: POST /simulado/enviar arma el cuerpo del contrato §3 y llama a POST /api/trabajos de este
-//     sistema desde el servidor, con el Bearer del usuario (como haría el ERP).
+//     sistema desde el servidor, con el Bearer del usuario (como haría el ERP). Manda siempre `svgPlacas` (objeto con
+//     url, nombre, version y sha256; R4-04), salvo la variante «sin-svg» («Enviar sin SVG»).
 //   - /anfitrion: página que hace de frontend del ERP (§5): embebe /erp/proyectos/{uuid} y manda erp:sesion y
 //     erp:token. Ver anfitrion.ts.
 // Es una función de `Request` a `Response`: servidor.ts la monta en node:http y las pruebas la llaman directo, sin red.
@@ -55,12 +58,17 @@ export const CSV_SIMULADO = csvOlmo();
 /** Variante con filas con problemas (IC-4): C01 con guiones bajos de más y C05 con cantidad no entera. */
 export const CSV_SIMULADO_CON_PROBLEMAS = csvOlmoConProblemas();
 
-export const VARIANTES_ENVIO = ["ok", "sha256-malo", "sin-dae", "url-ajena", "csv-con-problemas"] as const;
+export const VARIANTES_ENVIO = ["ok", "sha256-malo", "sin-dae", "url-ajena", "csv-con-problemas", "sin-svg"] as const;
 export type VarianteEnvio = (typeof VARIANTES_ENVIO)[number];
 
 export interface OpcionesErpSimulado {
   /** Bytes del .dae que va dentro del zip del modelo. */
   daeOlmo: Uint8Array;
+  /**
+   * R4-04: los SVG del diagrama de placas (servidor.ts y las pruebas pasan los del fixture sintético de
+   * tests/fixtures/cortes/, que NO es dato real). Van, en este orden, en el zip `diagrama-placas.zip`.
+   */
+  svgsPlacas: readonly { nombre: string; datos: Uint8Array }[];
   /** Origen de este sistema (UCP): iframe del anfitrión y destino de «Enviar a UCP». */
   origenUcp: string;
   /** URL propia del simulado (issuer `${base}/`, JWKS y blobs). Tiene que ser la ERP_SIMULADO_URL de la app. */
@@ -80,10 +88,20 @@ export interface ErpSimulado {
   /** Cambia la clave de firma (kid nuevo), como una rotación del Auth del ERP. */
   rotarClave(): void;
   /** Cuerpo de POST /api/trabajos para un proyecto, con URLs firmadas nuevas. */
-  cuerpoEnvio(proyectoUuid: string, opciones?: { variante?: VarianteEnvio; envioUuid?: string }): Record<string, unknown>;
+  /**
+   * Cuerpo de POST /api/trabajos para un proyecto, con URLs firmadas nuevas. `conSvg` suma `svgPlacas` (lo que hace
+   * «Enviar a UCP»); sin él, el cuerpo es el del contrato v1, como en las pruebas anteriores a R4.
+   */
+  cuerpoEnvio(proyectoUuid: string, opciones?: { variante?: VarianteEnvio; envioUuid?: string; conSvg?: boolean }): Record<string, unknown>;
+  /** URL firmada (15 min) de un archivo del blob. */
+  urlFirmada(nombre: string): string;
   /** Cuántos pedidos recibió cada ruta (para las pruebas: TIE-3 cuenta los del JWKS; TIE-13, las descargas). */
   pedidos: Map<string, number>;
   readonly zipOlmo: Uint8Array;
+  /** R4-04: `diagrama-placas.zip`. */
+  readonly zipPlacas: Uint8Array;
+  /** R4-04: `diagrama-placa.svg`, el primer SVG suelto. */
+  readonly svgPlacaSuelta: Uint8Array;
 }
 
 const json = (cuerpo: unknown, status = 200) =>
@@ -118,6 +136,9 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
     { nombre: "Olmo/texturas/LEEME.txt", datos: "Las texturas se buscan por nombre en la biblioteca del visor." },
   ]);
   const zipSinDae = crearZip([{ nombre: "LEEME.txt", datos: "zip sin modelo" }]);
+  if (opciones.svgsPlacas.length === 0) throw new Error("El ERP simulado necesita al menos un SVG de placa.");
+  const zipPlacas = crearZip(opciones.svgsPlacas.map((s) => ({ nombre: s.nombre, datos: s.datos })));
+  const svgPlacaSuelta = opciones.svgsPlacas[0].datos;
   const csv = new TextEncoder().encode(CSV_SIMULADO);
   const csvConProblemas = new TextEncoder().encode(CSV_SIMULADO_CON_PROBLEMAS);
   const archivos: Record<string, { datos: Uint8Array; tipo: string }> = {
@@ -125,6 +146,8 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
     "sin-dae.zip": { datos: zipSinDae, tipo: "application/zip" },
     "piezas.csv": { datos: csv, tipo: "text/csv; charset=utf-8" },
     "piezas-con-problemas.csv": { datos: csvConProblemas, tipo: "text/csv; charset=utf-8" },
+    "diagrama-placas.zip": { datos: zipPlacas, tipo: "application/zip" },
+    "diagrama-placa.svg": { datos: svgPlacaSuelta, tipo: "image/svg+xml" },
   };
 
   const firmaBlob = (nombre: string, exp: number) => createHmac("sha256", secretoBlob).update(`${nombre}.${exp}`).digest("base64url");
@@ -150,7 +173,7 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
       .sign(clave.privada);
   }
 
-  function cuerpoEnvio(proyectoUuid: string, o: { variante?: VarianteEnvio; envioUuid?: string } = {}): Record<string, unknown> {
+  function cuerpoEnvio(proyectoUuid: string, o: { variante?: VarianteEnvio; envioUuid?: string; conSvg?: boolean } = {}): Record<string, unknown> {
     const proyecto = PROYECTOS.find((p) => p.uuid === proyectoUuid);
     if (!proyecto) throw new Error("Proyecto simulado desconocido.");
     const variante = o.variante ?? "ok";
@@ -164,6 +187,9 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
       csv: variante === "csv-con-problemas"
         ? { url: urlFirmada("piezas-con-problemas.csv"), nombre: "piezas.csv", version: 2, sha256: sha256(csvConProblemas) }
         : { url: urlFirmada("piezas.csv"), nombre: "piezas.csv", version: 1, sha256: sha256(csv) },
+      ...(o.conSvg && variante !== "sin-svg"
+        ? { svgPlacas: { url: urlFirmada("diagrama-placas.zip"), nombre: "diagrama-placas.zip", version: 1, sha256: sha256(zipPlacas) } }
+        : {}),
     };
   }
 
@@ -221,7 +247,7 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
       const proyecto = PROYECTOS.find((p) => p.uuid === cuerpo?.proyecto);
       if (!usuario || !proyecto) return json({ error: "pedido-invalido" }, 400);
       const variante = VARIANTES_ENVIO.find((v) => v === cuerpo?.variante) ?? "ok";
-      const envio = cuerpoEnvio(proyecto.uuid, { variante, envioUuid: typeof cuerpo?.envioUuid === "string" ? cuerpo.envioUuid : undefined });
+      const envio = cuerpoEnvio(proyecto.uuid, { variante, envioUuid: typeof cuerpo?.envioUuid === "string" ? cuerpo.envioUuid : undefined, conSvg: true });
       const token = await emitirToken(usuario.sub);
       let respuesta: Response;
       try {
@@ -248,7 +274,10 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
       claves = [nuevaClave()];
     },
     cuerpoEnvio,
+    urlFirmada,
     pedidos,
     zipOlmo,
+    zipPlacas,
+    svgPlacaSuelta,
   };
 }

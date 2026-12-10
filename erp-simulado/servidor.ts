@@ -16,7 +16,12 @@ const base = (process.env.ERP_SIMULADO_URL || "http://127.0.0.1:4010").replace(/
 const puerto = Number(new URL(base).port || 80);
 const origenUcp = process.env.UCP_URL || "http://localhost:3000";
 const dae = readFileSync(path.resolve(process.cwd(), "public", "models", "Olmo", "olmo.dae"));
-const erp = crearErpSimulado({ daeOlmo: new Uint8Array(dae), origenUcp, base });
+// R4-04: el diagrama de placas es el fixture sintético de R4 (FIXTURE SINTÉTICO — NO ES DATO REAL).
+const svgsPlacas = ["sintetico-placa-1.svg", "sintetico-placa-2.svg"].map((nombre) => ({
+  nombre,
+  datos: new Uint8Array(readFileSync(path.resolve(process.cwd(), "tests", "fixtures", "cortes", nombre))),
+}));
+const erp = crearErpSimulado({ daeOlmo: new Uint8Array(dae), svgsPlacas, origenUcp, base });
 
 const servidor = createServer(async (req, res) => {
   try {

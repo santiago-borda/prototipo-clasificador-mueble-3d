@@ -42,8 +42,12 @@ describe("TIE-2: tokens rechazados", () => {
     const { sim, deps } = crearEntorno();
     const bueno = await sim.emitirToken(ANA.sub);
     const [h, p, firma] = bueno.split(".");
-    const alterada = `${h}.${p}.${firma.slice(0, -2)}${firma.endsWith("A") ? "BB" : "AA"}`;
-    await expect(deps.validarToken(alterada)).rejects.toThrow(TokenErpInvalido);
+    // Se cambia un carácter del medio: sus 6 bits entran enteros en los bytes de la firma. Al final hay bits de relleno,
+    // y cambiar solo esos deja la misma firma decodificada (token válido).
+    const medio = Math.floor(firma.length / 2);
+    const otraFirma = `${firma.slice(0, medio)}${firma[medio] === "A" ? "B" : "A"}${firma.slice(medio + 1)}`;
+    expect(Buffer.from(otraFirma, "base64url").equals(Buffer.from(firma, "base64url"))).toBe(false);
+    await expect(deps.validarToken(`${h}.${p}.${otraFirma}`)).rejects.toThrow(TokenErpInvalido);
     // Payload cambiado con la firma original.
     const otroPayload = b64({ ...JSON.parse(Buffer.from(p, "base64url").toString()), tenant_id: "5e1a0000-0000-4000-8000-0000000c0002" });
     await expect(deps.validarToken(`${h}.${otroPayload}.${firma}`)).rejects.toThrow(TokenErpInvalido);

@@ -124,6 +124,21 @@ export function ProyectoErp({ proyectoUuid }: { proyectoUuid: string }) {
         {modelo && listado?.tipo === "sin-listado" && <p className="mt-2 text-xs opacity-60">Este envío no tiene un listado de piezas leído: las fichas salen del modelo 3D.</p>}
         {modelo && listado?.tipo === "error" && <p className="mt-2 text-xs opacity-80">No se pudo leer el listado de piezas. Probá «Actualizar».</p>}
       </section>
+
+      {modelo && (
+        // R4-F (docs/spec-r4-seccion-de-cortes.md §6.5): las placas del último envío y el check de cada corte.
+        <section className="mt-6">
+          <h2 className="text-sm font-semibold uppercase tracking-wide opacity-60">Cortes</h2>
+          <div className="mt-2">
+            <Link
+              href={`/erp/proyectos/${encodeURIComponent(proyecto.uuid)}/cortes`}
+              className={`inline-block rounded px-3 py-1 font-medium text-white ${tema === "oscuro" ? "bg-orange-600 hover:bg-orange-500" : "bg-orange-500 hover:bg-orange-600"}`}
+            >
+              Ver cortes
+            </Link>
+          </div>
+        </section>
+      )}
       {actualizar}
     </main>
   );

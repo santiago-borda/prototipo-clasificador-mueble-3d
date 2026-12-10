@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { asignarCodigos, filasParaPlaca, qrIdErp } from "@/lib/cortes/codigos";
+import { asignarCodigos, codigosDelListado, filasParaPlaca, qrIdErp } from "@/lib/cortes/codigos";
 import { leerPlaca } from "@/lib/cortes/placa";
 import type { FilaParaPlaca, LecturaPlaca, PiezaPlaca } from "@/lib/cortes/tipos";
 import { leerCsvDelEnvio, type PiezaDelListado } from "@/lib/csv-ocl/envio";
@@ -186,5 +186,13 @@ describe("TR4-17: qrIdErp da el mismo qrId que defDesdeListadoErp", () => {
     expect(qrIdErp(TRABAJO, "9999-01-M01-C01", todos)).toBe(visor.get("9999-01-M01-C01"));
     expect(qrIdErp(TRABAJO, "0001-01-M01-C01", todos)).toBe("erp-0f1e2d3c4b5a-0001-01-m01-c01");
     expect(qrIdErp(TRABAJO, "0001-01-M01-C01", deLaPlaca1)).not.toBe(visor.get("0001-01-M01-C01"));
+  });
+});
+
+describe("TR4-17: codigosDelListado es el arreglo que defErp.ts le pasa a qrIdErp (decisión del equipo, R4-E)", () => {
+  it("todos los códigos del listado, en orden binario, sin importar el orden de las filas", () => {
+    const alReves = [...SINTETICO.piezas].reverse();
+    expect(codigosDelListado(alReves)).toEqual(["0001-01-M01-C01", "0001-01-M01-C07", "9999-01-M01-C90", "9999-01-M01-C91", "9999-01-M01-C92"]);
+    expect(alReves[0].codigo).toBe("9999-01-M01-C92"); // no reordena la entrada
   });
 });

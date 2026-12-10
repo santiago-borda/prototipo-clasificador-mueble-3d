@@ -82,6 +82,14 @@ export function claveErp(trabajoUuid: string): string {
 }
 
 /**
+ * Los códigos del listado entero, en orden binario: el arreglo que reciben `qrIdErp` en el visor (`defErp.ts`) y en la
+ * API de cortes. Una sola fuente para que los dos armen el mismo qrId.
+ */
+export function codigosDelListado(piezas: readonly { codigo: string }[]): string[] {
+  return piezas.map((p) => p.codigo).sort();
+}
+
+/**
  * qrId de una pieza del ERP, el mismo en el visor y en la mini-ficha: `erp-<clave>-<sufijo>`. El sufijo es el último
  * segmento del código en minúsculas, o el código completo si dos códigos terminan igual.
  * `todosLosCodigos` son los del listado ENTERO del trabajo, no los de una placa (V6).

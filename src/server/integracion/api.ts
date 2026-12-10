@@ -160,8 +160,8 @@ export async function getProyecto(request: Request, deps: DepsIntegracion, proye
 
 type TrabajoConModelo = { ok: true; tenantId: string; job: Job } | { ok: false; respuesta: Response };
 
-/** Sesión + proyecto de su carpintería + su último trabajo `success` (el que sirven /modelo y /listado). */
-async function trabajoConModelo(request: Request, deps: DepsIntegracion, proyectoUuid: string): Promise<TrabajoConModelo> {
+/** Sesión + proyecto de su carpintería + su último trabajo `success` (el que sirven /modelo, /listado y /cortes). */
+export async function trabajoConModelo(request: Request, deps: DepsIntegracion, proyectoUuid: string): Promise<TrabajoConModelo> {
   const s = await exigirSesion(request, deps);
   if (!s.ok) return s;
   const noEncontrado = { ok: false as const, respuesta: respuestaJson({ error: "no-encontrado" }, 404) };

@@ -54,7 +54,7 @@ describe("TIE-11: cabeceras de framing", () => {
     for (const ruta of ["/erp", "/erp/proyectos/5e1a0000-0000-4000-8000-000000000142", "/erp/proyectos/x/visor/erp-abc-c04"]) {
       expect(efectiva(reglas, ruta, "Content-Security-Policy"), ruta).toBe(`frame-ancestors ${ERP}`);
     }
-    for (const ruta of ["/", "/p/olmo-c04", "/p/olmo-mueble", "/prueba/abc", "/importar", "/qr", "/escanear", "/ingresar", "/api/trabajos", "/api/erp/sesion", "/erpx", "/erp-x", "/embebido"]) {
+    for (const ruta of ["/", "/p/olmo-c04", "/p/olmo-mueble", "/prueba/abc", "/importar", "/qr", "/escanear", "/ingresar", "/api/trabajos", "/api/erp/sesion", "/api/erp/proyectos/x/cortes", "/api/erp/proyectos/x/cortes/abc-1", "/api/erp/proyectos/x/cortes/abc-1/eventos", "/erpx", "/erp-x", "/embebido"]) {
       expect(efectiva(reglas, ruta, "Content-Security-Policy"), ruta).toBe("frame-ancestors 'none'");
     }
   });

@@ -15,7 +15,7 @@
 
 import { checkAssociation } from "@/data/mapping";
 import type { FurnitureDef, Module, PieceType } from "@/data/types";
-import { claveErp, qrIdErp } from "@/lib/cortes/codigos";
+import { claveErp, codigosDelListado, qrIdErp } from "@/lib/cortes/codigos";
 import type { PiezaDelListado } from "@/lib/csv-ocl/envio";
 import { measureDimsMm } from "@/importer/dims";
 import { componentCode, shortCode } from "@/model/ids";
@@ -122,7 +122,7 @@ export function defDesdeListadoErp(
   const modulo: Module = { id: "mod-erp", qrId: `${prefijo}-modulo`, furnitureId, name: "Modelo del ERP" };
 
   const piezas = [...listado.piezas].sort((a, b) => (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
-  const codigos = piezas.map((p) => p.codigo);
+  const codigos = codigosDelListado(listado.piezas);
 
   const pieceTypes: PieceType[] = piezas.map((p) => ({
     qrId: qrIdErp(opciones.trabajoUuid, p.codigo, codigos),

@@ -249,3 +249,46 @@ export function textoRefilado(r: ResumenPieza): string | null {
   const estado = hechos === total ? "hecho" : hechos === 0 ? "sin hacer" : `${hechos} de ${total}`;
   return `Refilado junto al borde: ${estado}`;
 }
+
+// --- Errores de la API (§5.6) → qué hace la pantalla (§6.5). Ningún código técnico llega a la vista ---
+
+export const TEXTO_SIN_SVG = "Este envío no trae el diagrama de placas (SVG). El resto del proyecto funciona igual.";
+
+/** Lo que mandó la API cuando no respondió 200. `status: null`: no hubo respuesta (sin conexión). */
+export interface ErrorApi {
+  status: number | null;
+  error: string | null;
+}
+
+export type QueHacer =
+  /** El pedido se puede repetir igual: «No se guardó: <texto>» con «Reintentar». */
+  | { tipo: "reintentar"; texto: string }
+  /** 409: la respuesta trae el `estado`; la pantalla lo toma y explica. */
+  | { tipo: "conflicto"; texto: string }
+  /** Repetirlo no sirve: se explica qué hacer. */
+  | { tipo: "explicar"; texto: string }
+  /** 404 `envio-nuevo`: avisar y ofrecer recargar (decisión del equipo, 10/12). */
+  | { tipo: "envio-nuevo" }
+  | { tipo: "sesion-vencida" };
+
+/** Un POST de eventos que no respondió 200. */
+export function queHacerConError({ status, error }: ErrorApi): QueHacer {
+  if (status === null) return { tipo: "reintentar", texto: "sin conexión" };
+  if (status === 401) return { tipo: "sesion-vencida" };
+  if (status === 403) return { tipo: "explicar", texto: "No se pudo guardar desde esta página. Volvé a abrir la pantalla desde el ERP." };
+  if (status === 404 && error === "envio-nuevo") return { tipo: "envio-nuevo" };
+  if (status === 404) return { tipo: "explicar", texto: "Esta placa ya no está en el envío. Tocá «Actualizar»." };
+  if (status === 409 && error === "desactualizado") return { tipo: "conflicto", texto: "Otra persona cambió los cortes: se actualizó la lista. Revisá y volvé a intentar." };
+  if (status === 409 && error === "nada-que-deshacer") return { tipo: "conflicto", texto: "No había nada para deshacer: se actualizó la lista." };
+  if (status === 503) return { tipo: "reintentar", texto: "el sistema está ocupado" };
+  return { tipo: "reintentar", texto: "probá de nuevo" };
+}
+
+/** El GET de placas que no respondió 200, al abrir la pantalla. `null`: la sesión venció (401). */
+export function mensajeDeCarga({ status, error }: ErrorApi): string | null {
+  if (status === null) return "Sin conexión. Revisá la red y tocá «Actualizar».";
+  if (status === 401) return null;
+  if (status === 404 && error === "sin-listado") return "El envío no trae un listado de piezas que se pueda leer. Volvé a enviar el proyecto desde el ERP.";
+  if (status === 404) return "Este proyecto todavía no tiene un envío para cortar. Envialo desde el ERP.";
+  return "Probá de nuevo en un rato.";
+}

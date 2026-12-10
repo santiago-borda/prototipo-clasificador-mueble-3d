@@ -15,6 +15,7 @@ import { SeccionCortes } from "@/components/erp/cortes/SeccionCortes";
 import { TEXTO_ORDEN_PROPUESTO } from "@/lib/cortes/vista";
 import { claveErp } from "@/lib/erp/defErp";
 import { createMemoryPersistence } from "@/persistence/memory";
+import type { JobSvg } from "@/persistence/ports";
 import { getListado, getProyecto, getSesion } from "@/server/integracion/api";
 import { crearLecturaMemoizada, getCortes, getPlaca, postEvento, type DepsCortes } from "@/server/integracion/cortes";
 import { crearSesion } from "@/server/integracion/sesion";
@@ -52,10 +53,12 @@ interface Servidor {
   pedidos: Pedido[];
   /** Si devuelve "red", el fetch falla como sin conexión; una Response la responde en lugar de la API. */
   interceptar: ((p: Pedido) => Response | "red" | undefined) | null;
+  /** Otro envío `success` del mismo proyecto (con el mismo diagrama): pasa a ser el último. Devuelve su uuid. */
+  nuevoEnvio: () => Promise<string>;
 }
 
 /** La API en memoria con un proyecto y su último envío `success`, con el diagrama de placas guardado. */
-async function servidor(opciones: { svg?: [string, Uint8Array][]; csv?: Uint8Array; codigo?: string } = {}): Promise<Servidor> {
+async function servidor(opciones: { svg?: [string, Uint8Array][]; csv?: Uint8Array; codigo?: string; diagrama?: JobSvg } = {}): Promise<Servidor> {
   const deps: DepsCortes = {
     persistence: createMemoryPersistence({ now: () => new Date() }),
     config: configDePrueba(),
@@ -78,18 +81,23 @@ async function servidor(opciones: { svg?: [string, Uint8Array][]; csv?: Uint8Arr
   });
   const csv = opciones.csv ?? CASO_SINTETICO.csv;
   await deps.persistence.almacen.guardar(tenantId, sha256(csv), csv, "csv");
-  const { job } = await deps.persistence.jobs.create(tenantId, {
-    envioUuid: randomUUID(),
-    projectId,
-    status: "success",
-    message: "listo",
-    model: { sha256: "a".repeat(64), version: 1, name: "sintetico-paneles.zip" },
-    csv: { sha256: sha256(csv), version: 1, name: "sintetico-listado.csv" },
-  });
   const zip = crearZip((opciones.svg ?? DOS_PLACAS).map(([nombre, datos]) => ({ nombre, datos })));
   await deps.persistence.almacen.guardar(tenantId, sha256(zip), zip, "svg");
-  await deps.persistence.jobs.setSvg(tenantId, job.id, { estado: "guardado", sha256: sha256(zip), nombre: "diagrama-placas.zip", version: null, mensaje: null });
-  return { deps, cookie: `ucp_sesion=${tokenDeSesion}`, trabajoUuid: job.id, pedidos: [], interceptar: null };
+  const crearEnvio = async () => {
+    const { job } = await deps.persistence.jobs.create(tenantId, {
+      envioUuid: randomUUID(),
+      projectId,
+      status: "success",
+      message: "listo",
+      model: { sha256: "a".repeat(64), version: 1, name: "sintetico-paneles.zip" },
+      csv: { sha256: sha256(csv), version: 1, name: "sintetico-listado.csv" },
+    });
+    const diagrama: JobSvg = opciones.diagrama ?? { estado: "guardado", sha256: sha256(zip), nombre: "diagrama-placas.zip", version: null, mensaje: null };
+    await deps.persistence.jobs.setSvg(tenantId, job.id, diagrama);
+    return job.id;
+  };
+  const trabajoUuid = await crearEnvio();
+  return { deps, cookie: `ucp_sesion=${tokenDeSesion}`, trabajoUuid, pedidos: [], interceptar: null, nuevoEnvio: crearEnvio };
 }
 
 /** El fetch del navegador: lo que la pantalla pide va a la función de la API que sirve esa ruta. */
@@ -255,7 +263,8 @@ describe("TR4-48 (R4-48): marcar desde la lista", () => {
     await act(async () => liberar());
     await vi.waitFor(() => expect(check(V1).checked).toBe(true));
     expect(eventos(s)).toEqual([{ accion: "marcar", trabajoUuid: s.trabajoUuid, corteId: V1 }]);
-    expect(linea(V1).getAttribute("class")).toContain("stroke-slate-300");
+    // Más oscuro que el slate-300 del §6.5: sobre el borde de las piezas no se veía (parada U-pantalla, §14).
+    expect(linea(V1).getAttribute("class")).toContain("stroke-slate-500");
     expect(linea(V1).getAttribute("stroke-dasharray")).not.toBeNull();
     expect(linea(H3).getAttribute("class")).toContain("stroke-orange-500");
     expect($("[data-placa]")?.textContent).toContain("1 de 7 cortes");
@@ -486,6 +495,255 @@ describe("ProyectoErp: la sección «Cortes» con «Ver cortes»", () => {
     await act(async () => root.render(marco(createElement(ProyectoErp, { proyectoUuid: P }))));
     await vi.waitFor(() => expect($$("a").find((a) => a.textContent === "Ver cortes")).toBeDefined());
     expect($$("a").find((a) => a.textContent === "Ver cortes")?.getAttribute("href")).toBe(`/erp/proyectos/${P}/cortes`);
+  });
+});
+
+// --- Segunda parte de R4-F (después de la parada U-pantalla) ---
+
+const PLACA_1_ID = `${sha256(PLACA_1)}-1`;
+const textoPlano = (t: string) => new TextEncoder().encode(t);
+const json = (cuerpo: unknown, status: number) => new Response(JSON.stringify(cuerpo), { status, headers: { "content-type": "application/json" } });
+const esPost = (p: Pedido) => p.metodo === "POST";
+const esGetCortes = (p: Pedido) => p.metodo === "GET" && p.ruta === `/api/erp/proyectos/${P}/cortes`;
+
+/** Otra persona, con su propio pedido a la API: la pantalla no se entera hasta que vuelve a pedir. */
+async function otraPersona(s: Servidor, cuerpo: Record<string, unknown>, placaId = PLACA_1_ID) {
+  const headers = { cookie: s.cookie, origin: UCP, "content-type": "application/json" };
+  const req = new Request(new URL(`/api/erp/proyectos/${P}/cortes/${placaId}/eventos`, UCP), { method: "POST", headers, body: JSON.stringify(cuerpo) });
+  expect((await postEvento(req, s.deps, P, placaId)).status).toBe(200);
+}
+
+/** Monta sin esperar el dibujo (pantallas sin placa que mostrar) y espera un texto. */
+async function montarHasta(s: Servidor, esperado: string) {
+  vi.stubGlobal("fetch", fetchDe(s));
+  await act(async () => root.render(marco(createElement(SeccionCortes, { proyectoUuid: P }))));
+  await vi.waitFor(() => expect(texto()).toContain(esperado));
+}
+
+/** Nada técnico a la vista: ni códigos HTTP ni los `error` de la API. */
+function sinCodigosTecnicos() {
+  expect(texto()).not.toMatch(/\b(401|403|404|409|503)\b|no-encontrado|sin-listado|envio-nuevo|no-autenticada|desactualizado|nada-que-deshacer|ocupado|origen|pedido-invalido/);
+}
+
+describe("TR4-50 (R4-50): sin SVG de placa, SVG con error y placa ilegible", () => {
+  it("`ausente`: el texto del §10, sin pestañas ni dibujo, y se puede volver al proyecto", async () => {
+    const s = await servidor({ diagrama: { estado: "ausente" } });
+    await montarHasta(s, "Este envío no trae el diagrama de placas (SVG). El resto del proyecto funciona igual.");
+    expect($$("[role=tab]")).toEqual([]);
+    expect($("[data-dibujo]")).toBeNull();
+    expect($$("a").find((a) => a.textContent?.includes("Volver al proyecto"))?.getAttribute("href")).toBe(`/erp/proyectos/${P}`);
+  });
+
+  it("`error`: el mensaje de la API, que ya termina en «Volvé a enviar el proyecto desde el ERP.»", async () => {
+    const mensaje = "El diagrama de placas no se pudo descargar. Volvé a enviar el proyecto desde el ERP.";
+    const s = await servidor({ diagrama: { estado: "error", mensaje, sha256: null, nombre: null, version: null } });
+    await montarHasta(s, mensaje);
+    expect($("[data-dibujo]")).toBeNull();
+  });
+
+  it("una placa ilegible: su pestaña lo dice y muestra el mensaje; la otra se corta igual", async () => {
+    const rota = textoPlano('<?xml version="1.0"?><svg><g id="OCL_PART">');
+    const s = await servidor({ svg: [["sintetico-placa-1.svg", PLACA_1], ["zz-rota.svg", rota]] }); // posición por nombre
+    await montar(s);
+    expect($$("[role=tab]").map((t) => t.textContent)).toEqual(["Placa 1 · Blanco Nature 18", "Placa 2 · no se pudo leer"]);
+    await tocar($$("[role=tab]")[1]);
+    expect($("[data-dibujo]")).toBeNull();
+    expect($("[data-placa]")?.textContent?.length).toBeGreaterThan(0);
+    await tocar($$("[role=tab]")[0]);
+    await vi.waitFor(() => expect($("[data-dibujo] svg")).not.toBeNull());
+    await marcar(s, V1);
+  });
+});
+
+describe("TR4-51 (R4-51): 409 y 503", () => {
+  it("409 `desactualizado` en «Deshacer»: toma el estado de la respuesta y lo explica; no deshace nada", async () => {
+    const s = await servidor();
+    await montar(s);
+    await marcar(s, V1);
+    await otraPersona(s, { accion: "marcar", trabajoUuid: s.trabajoUuid, corteId: H1 });
+    await tocar(boton("Deshacer")!);
+    await vi.waitFor(() => expect(texto()).toContain("Otra persona cambió los cortes: se actualizó la lista. Revisá y volvé a intentar."));
+    expect(check(H1).checked).toBe(true);
+    expect(check(V1).checked).toBe(true);
+    expect($("[data-placa]")?.textContent).toContain("2 de 7 cortes");
+    sinCodigosTecnicos();
+  });
+
+  it("409 `desactualizado` en «Reiniciar»: lo mismo", async () => {
+    const s = await servidor();
+    await montar(s);
+    await marcar(s, V1);
+    await otraPersona(s, { accion: "marcar", trabajoUuid: s.trabajoUuid, corteId: H1 });
+    await tocar(boton("Reiniciar")!);
+    await tocar(boton("Sí, reiniciar")!);
+    await vi.waitFor(() => expect(texto()).toContain("Otra persona cambió los cortes"));
+    expect(check(H1).checked).toBe(true);
+  });
+
+  it("409 `nada-que-deshacer`: toma el estado y dice que no había nada que deshacer", async () => {
+    const s = await servidor();
+    await montar(s);
+    await marcar(s, V1);
+    s.interceptar = (p) =>
+      esPost(p) ? json({ error: "nada-que-deshacer", estado: { trabajoUuid: s.trabajoUuid, placaId: PLACA_1_ID, seq: 1, hechos: [], registro: [] } }, 409) : undefined;
+    await tocar(boton("Deshacer")!);
+    await vi.waitFor(() => expect(texto()).toContain("No había nada para deshacer: se actualizó la lista."));
+    expect(check(V1).checked).toBe(false);
+    sinCodigosTecnicos();
+  });
+
+  it("503 `ocupado` al marcar: «No se guardó» con «Reintentar», que vuelve a mandar el mismo corte", async () => {
+    const s = await servidor();
+    await montar(s);
+    s.interceptar = (p) => (esPost(p) ? json({ error: "ocupado" }, 503) : undefined);
+    await tocar(check(V1));
+    await vi.waitFor(() => expect($(`[data-item="${V1}"] [role=alert]`)?.textContent).toContain("No se guardó: el sistema está ocupado"));
+    expect(check(V1).checked).toBe(false);
+    s.interceptar = null;
+    await tocar([...$(`[data-item="${V1}"]`)!.querySelectorAll("button")].find((b) => b.textContent === "Reintentar")!);
+    await vi.waitFor(() => expect(check(V1).checked).toBe(true));
+    sinCodigosTecnicos();
+  });
+
+  it("503 `ocupado` en «Deshacer»: aviso con «Reintentar», que manda `deshacer` con la `seq` que se ve", async () => {
+    const s = await servidor();
+    await montar(s);
+    await marcar(s, V1);
+    s.interceptar = (p) => (esPost(p) ? json({ error: "ocupado" }, 503) : undefined);
+    await tocar(boton("Deshacer")!);
+    await vi.waitFor(() => expect($("[data-aviso]")?.textContent).toContain("No se guardó: el sistema está ocupado"));
+    s.interceptar = null;
+    await tocar([...$("[data-aviso]")!.querySelectorAll("button")].find((b) => b.textContent === "Reintentar")!);
+    await vi.waitFor(() => expect(check(V1).checked).toBe(false));
+    expect(eventos(s).at(-1)).toEqual({ accion: "deshacer", trabajoUuid: s.trabajoUuid, base: 1 });
+    expect($("[data-aviso]")).toBeNull();
+  });
+
+  it("sin conexión en «Reiniciar»: aviso con «Reintentar»", async () => {
+    const s = await servidor();
+    await montar(s);
+    await marcar(s, V1);
+    s.interceptar = (p) => (esPost(p) ? "red" : undefined);
+    await tocar(boton("Reiniciar")!);
+    await tocar(boton("Sí, reiniciar")!);
+    await vi.waitFor(() => expect($("[data-aviso]")?.textContent).toContain("No se guardó: sin conexión"));
+    expect(check(V1).checked).toBe(true);
+    s.interceptar = null;
+    await tocar([...$("[data-aviso]")!.querySelectorAll("button")].find((b) => b.textContent === "Reintentar")!);
+    await vi.waitFor(() => expect(check(V1).checked).toBe(false));
+  });
+});
+
+describe("TR4-58 (R4-58): envío nuevo mientras se corta (decisión del equipo, 10/12: avisar y ofrecer recargar)", () => {
+  const AVISO = "Llegó una versión nueva del proyecto desde el ERP";
+
+  it("404 `envio-nuevo` al marcar: avisa, no da el corte por hecho, y «Recargar» muestra el envío nuevo sin repetir el check", async () => {
+    const s = await servidor();
+    await montar(s);
+    const nuevo = await s.nuevoEnvio();
+    await tocar(check(V1));
+    await vi.waitFor(() => expect(texto()).toContain(AVISO));
+    expect(texto()).toContain("El corte que marcaste no se guardó.");
+    expect($("[data-dibujo]")).toBeNull();
+    sinCodigosTecnicos();
+    const posts = eventos(s).length;
+    await tocar(boton("Recargar")!);
+    await vi.waitFor(() => expect($("[data-dibujo] svg")).not.toBeNull());
+    expect(texto()).not.toContain(AVISO);
+    expect(check(V1).checked).toBe(false);
+    expect(eventos(s)).toHaveLength(posts);
+    await marcar(s, V1);
+    expect(eventos(s).at(-1)).toMatchObject({ trabajoUuid: nuevo });
+  });
+
+  it("un GET con otro `trabajoUuid` (al tocar «Actualizar»): el mismo aviso", async () => {
+    const s = await servidor();
+    await montar(s);
+    await s.nuevoEnvio();
+    await tocar(boton("Actualizar")!);
+    await vi.waitFor(() => expect(texto()).toContain(AVISO));
+    expect(texto()).not.toContain("El corte que marcaste no se guardó.");
+    expect(boton("Recargar")).toBeDefined();
+  });
+});
+
+describe("401, 403 y 404: mensajes claros, sin códigos técnicos", () => {
+  it.each([
+    [401, { error: "no-autenticada" }, "La sesión venció"], // como el resto de /erp: título y «Volvé a abrir desde el ERP.»
+    [404, { error: "no-encontrado" }, "Este proyecto todavía no tiene un envío para cortar. Envialo desde el ERP."],
+    [404, { error: "sin-listado" }, "El envío no trae un listado de piezas que se pueda leer. Volvé a enviar el proyecto desde el ERP."],
+  ])("al cargar, %i %j", async (status, cuerpo, mensaje) => {
+    const s = await servidor();
+    s.interceptar = (p) => (esGetCortes(p) ? json(cuerpo, status) : undefined);
+    await montarHasta(s, mensaje);
+    sinCodigosTecnicos();
+  });
+
+  it("sin conexión al cargar: lo dice y deja «Actualizar»", async () => {
+    const s = await servidor();
+    s.interceptar = (p) => (esGetCortes(p) ? "red" : undefined);
+    await montarHasta(s, "Sin conexión.");
+    s.interceptar = null;
+    await tocar(boton("Actualizar")!);
+    await vi.waitFor(() => expect($("[data-dibujo] svg")).not.toBeNull());
+  });
+
+  it.each([
+    [401, { error: "no-autenticada" }, "La sesión venció"], // como el resto de /erp: título y «Volvé a abrir desde el ERP.»
+    [403, { error: "origen" }, "No se pudo guardar desde esta página. Volvé a abrir la pantalla desde el ERP."],
+    [404, { error: "no-encontrado" }, "Esta placa ya no está en el envío. Tocá «Actualizar»."],
+  ])("al marcar, %i %j: no se da por hecho y se explica", async (status, cuerpo, mensaje) => {
+    const s = await servidor();
+    await montar(s);
+    s.interceptar = (p) => (esPost(p) ? json(cuerpo, status) : undefined);
+    await tocar(check(V1));
+    await vi.waitFor(() => expect(texto()).toContain(mensaje));
+    // Con la sesión vencida la pantalla entera cambia por el aviso: el check ya no está.
+    expect($<HTMLInputElement>(`input[data-corte="${V1}"]`)?.checked ?? false).toBe(false);
+    sinCodigosTecnicos();
+  });
+});
+
+describe("A-16: la pantalla se actualiza al volver a tener foco", () => {
+  it("al volver a la pestaña trae lo que marcó otra persona", async () => {
+    const s = await servidor();
+    await montar(s);
+    await otraPersona(s, { accion: "marcar", trabajoUuid: s.trabajoUuid, corteId: V1 });
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await vi.waitFor(() => expect(check(V1).checked).toBe(true));
+    await otraPersona(s, { accion: "marcar", trabajoUuid: s.trabajoUuid, corteId: H1 });
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await vi.waitFor(() => expect(check(H1).checked).toBe(true));
+  });
+
+  it("si al actualizar no hay conexión, lo que se veía queda y se avisa", async () => {
+    const s = await servidor();
+    await montar(s);
+    s.interceptar = (p) => (p.metodo === "GET" && p.ruta.includes("/cortes") ? "red" : undefined);
+    await tocar(boton("Actualizar")!);
+    await vi.waitFor(() => expect($("[data-aviso]")?.textContent).toContain("No se pudo actualizar: sin conexión."));
+    expect($("[data-dibujo] svg")).not.toBeNull();
+  });
+});
+
+describe("Teclado (§6.5, accesibilidad)", () => {
+  it.each(["Enter", " "])("«%s» sobre una pieza abre la mini-ficha", async (tecla) => {
+    const s = await servidor();
+    await montar(s);
+    const pieza = $<SVGGElement>('[data-pieza="0"]')!;
+    await act(async () => pieza.dispatchEvent(new KeyboardEvent("keydown", { key: tecla, bubbles: true, cancelable: true })));
+    expect($("[data-mini-ficha]")?.textContent).toContain("0001-01-M01-C01");
+    expect(eventos(s)).toEqual([]);
+  });
+
+  it("«Reintentar» es un botón de toque grande (44 px)", async () => {
+    const s = await servidor();
+    await montar(s);
+    s.interceptar = (p) => (esPost(p) ? "red" : undefined);
+    await tocar(check(V1));
+    await vi.waitFor(() => expect($(`[data-item="${V1}"] [role=alert] button`)).not.toBeNull());
+    const clases = $(`[data-item="${V1}"] [role=alert] button`)!.className.split(" ");
+    expect(clases).toEqual(expect.arrayContaining(["min-h-11", "min-w-11", "rounded", "px-4"]));
   });
 });
 

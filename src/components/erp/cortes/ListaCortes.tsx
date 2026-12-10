@@ -68,7 +68,11 @@ export function ListaCortes({
               {fallo && !pendiente && (
                 <p role="alert" className={`flex flex-wrap items-center gap-x-3 font-semibold ${oscuro ? "text-red-300" : "text-red-700"}`}>
                   <span>No se guardó: {fallo.texto}</span>
-                  <button type="button" onClick={() => onReintentar(id)} className="min-h-11 underline">
+                  <button
+                    type="button"
+                    onClick={() => onReintentar(id)}
+                    className={`min-h-11 min-w-11 rounded px-4 ring-2 ${oscuro ? "ring-red-300" : "ring-red-600"}`}
+                  >
                     Reintentar
                   </button>
                 </p>

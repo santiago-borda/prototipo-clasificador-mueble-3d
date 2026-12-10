@@ -6,10 +6,26 @@
 // Pautas de taller: un check no se da por hecho hasta que la API responde; si no responde, se ve que no se guardó y
 // se puede reintentar. `marcar` y `desmarcar` van sin `base`; `deshacer` y `reiniciar`, con la `seq` que se ve
 // (D-R4-3). La pantalla nunca dice «vertical» ni «horizontal» (D-R4-1).
+//
+// Errores (§6.5 y decisiones del equipo del 10/12): un 409 trae el estado, que la pantalla toma y explica; un 503 o la
+// red caída dejan «Reintentar»; un envío nuevo (404 `envio-nuevo`, o un GET de otro trabajo) se avisa y se ofrece
+// «Recargar»; ningún código técnico queda a la vista. La pantalla se actualiza con cada respuesta, al volver a tener
+// foco y con «Actualizar» (A-16), sin sondeo periódico.
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { etiquetaPestana, TEXTO_ORDEN_PROPUESTO, vistaDePlaca, type EstadoPlacaApi, type PlacaApi, type PlacaApiOk, type RespuestaCortes } from "@/lib/cortes/vista";
+import {
+  etiquetaPestana,
+  mensajeDeCarga,
+  queHacerConError,
+  TEXTO_ORDEN_PROPUESTO,
+  TEXTO_SIN_SVG,
+  vistaDePlaca,
+  type EstadoPlacaApi,
+  type PlacaApi,
+  type PlacaApiOk,
+  type RespuestaCortes,
+} from "@/lib/cortes/vista";
 import { AvisoErp } from "../AvisoErp";
 import { useMarcoErp } from "../MarcoErp";
 import { ListaCortes, type FalloCorte } from "./ListaCortes";
@@ -27,9 +43,22 @@ const CODIGO_SINTETICO = "SINTETICO";
 type Carga =
   | { tipo: "cargando" }
   | { tipo: "listo"; proyecto: { codigo: string; nombre: string } | null; cortes: RespuestaCortes }
-  | { tipo: "error" };
+  | { tipo: "error"; mensaje: string };
+
+/** Lo que reemplaza a toda la pantalla: no hay nada que hacer en ella hasta recargar o volver a abrir. */
+type Bloqueo = { tipo: "envio-nuevo"; noSeGuardo: string | null } | { tipo: "sesion-vencida" };
+
+/** Un aviso arriba de la placa. `carga`: de una actualización (se borra con la siguiente que salga bien). */
+interface Aviso {
+  origen: "carga" | "accion";
+  texto: string;
+  /** «Reintentar» vuelve a mandar esta acción. */
+  reintentar?: AccionPlaca;
+}
 
 const esOk = (p: PlacaApi): p is PlacaApiOk => p.lectura === "ok";
+const esEstado = (e: unknown): e is EstadoPlacaApi =>
+  typeof e === "object" && e !== null && typeof (e as EstadoPlacaApi).seq === "number" && Array.isArray((e as EstadoPlacaApi).hechos);
 const clave = (placaId: string, corteId: string) => `${placaId}|${corteId}`;
 
 /** localStorage puede no estar disponible dentro del iframe (almacenamiento de terceros bloqueado). */
@@ -69,7 +98,10 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
   const [ocupada, setOcupada] = useState(false);
   const [confirmarReinicio, setConfirmarReinicio] = useState(false);
   const [pieza, setPieza] = useState<number | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<Aviso | null>(null);
+  const [bloqueo, setBloqueo] = useState<Bloqueo | null>(null);
+  // El trabajo que muestra la pantalla: una respuesta de otro es un envío nuevo (TR4-58).
+  const trabajoRef = useRef<string | null>(null);
   // La pantalla se arma solo en el navegador (MarcoErp espera la sesión): leer localStorage al iniciar no desfasa nada.
   const [nombre, setNombre] = useState(leerNombre);
   const fichaRef = useRef<HTMLDivElement>(null);
@@ -79,8 +111,21 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
     (async () => {
       const [p, c] = await Promise.all([pedirProyecto(proyectoUuid), pedirCortes(proyectoUuid)]);
       if (cancelado) return;
-      if (!c.ok) setCarga({ tipo: "error" });
-      else setCarga({ tipo: "listo", proyecto: p.ok ? p.datos.proyecto : null, cortes: c.datos });
+      const visto = trabajoRef.current;
+      if (!c.ok) {
+        if (c.status === 401) setBloqueo({ tipo: "sesion-vencida" });
+        else if (visto === null) setCarga({ tipo: "error", mensaje: mensajeDeCarga(c) ?? "" });
+        // Ya había algo a la vista: queda, con el aviso.
+        else setAviso({ origen: "carga", texto: c.status === null ? "No se pudo actualizar: sin conexión." : "No se pudo actualizar: probá de nuevo." });
+        return;
+      }
+      if (visto !== null && c.datos.trabajoUuid !== visto) {
+        avisarEnvioNuevo(null);
+        return;
+      }
+      trabajoRef.current = c.datos.trabajoUuid;
+      setCarga({ tipo: "listo", proyecto: p.ok ? p.datos.proyecto : null, cortes: c.datos });
+      setAviso((a) => (a?.origen === "carga" ? null : a));
     })();
     return () => {
       cancelado = true;
@@ -94,18 +139,26 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
   const idOk = placaOk?.placaId ?? null;
 
   /** Un estado nuevo de una placa; uno más viejo que el que ya se ve (una respuesta que llegó tarde) no lo pisa. */
-  const guardarEstado = (e: EstadoPlacaApi) =>
+  const guardarEstado = (e: EstadoPlacaApi) => {
+    // Una respuesta del envío anterior que llega después de «Recargar» no entra en el nuevo.
+    if (e.trabajoUuid !== trabajoRef.current) return;
     setEstados((previos) => {
       const visto = previos[e.placaId];
       return visto && visto.trabajoUuid === e.trabajoUuid && visto.seq > e.seq ? previos : { ...previos, [e.placaId]: e };
     });
+  };
 
   useEffect(() => {
     if (idOk === null) return;
     let cancelado = false;
     (async () => {
       const r = await pedirPlaca(proyectoUuid, idOk);
-      if (!cancelado && r.ok) guardarEstado(r.datos);
+      if (cancelado) return;
+      if (r.ok) {
+        if (trabajoRef.current !== null && r.datos.trabajoUuid !== trabajoRef.current) avisarEnvioNuevo(null);
+        else guardarEstado(r.datos);
+      } else if (r.status === 401) setBloqueo({ tipo: "sesion-vencida" });
+      else setAviso({ origen: "carga", texto: r.status === null ? "No se pudo actualizar: sin conexión." : "No se pudo cargar la placa: probá de nuevo." });
     })();
     return () => {
       cancelado = true;
@@ -115,6 +168,19 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
   useEffect(() => {
     if (pieza !== null) fichaRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [pieza]);
+
+  // A-16: al volver a la pestaña o a la ventana, se vuelve a pedir (sin sondeo periódico).
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState !== "hidden") setRecarga((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", alVolver);
+    window.addEventListener("focus", alVolver);
+    return () => {
+      document.removeEventListener("visibilitychange", alVolver);
+      window.removeEventListener("focus", alVolver);
+    };
+  }, []);
 
   const estado = idOk ? (estados[idOk] ?? null) : null;
   const vista = useMemo(() => (placaOk ? vistaDePlaca(placaOk, (estado?.hechos ?? []).map((h) => h.corteId)) : null), [placaOk, estado]);
@@ -129,6 +195,27 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
   );
 
   const actualizarPendientes = () => setPendientes(new Set(pendientesRef.current));
+
+  /** TR4-58: llegó otro envío. No se repite nada en él: se avisa y se ofrece «Recargar». */
+  function avisarEnvioNuevo(noSeGuardo: string | null) {
+    setBloqueo((b) => (b?.tipo === "sesion-vencida" ? b : { tipo: "envio-nuevo", noSeGuardo: noSeGuardo ?? (b?.tipo === "envio-nuevo" ? b.noSeGuardo : null) }));
+  }
+
+  /** «Recargar»: descarta lo mostrado y pide el envío que esté vigente. */
+  function recargar() {
+    trabajoRef.current = null;
+    pendientesRef.current.clear();
+    actualizarPendientes();
+    setEstados({});
+    setFallos(new Map());
+    setPieza(null);
+    setElegida(null);
+    setAviso(null);
+    setConfirmarReinicio(false);
+    setBloqueo(null);
+    setCarga({ tipo: "cargando" });
+    setRecarga((n) => n + 1);
+  }
 
   async function enviarCorte(placa: PlacaApiOk, accion: AccionCorte, corteId: string) {
     if (!cortes) return;
@@ -145,8 +232,15 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
     const r = await mandarEvento(proyectoUuid, placa.placaId, { accion, corteId, trabajoUuid: cortes.trabajoUuid, nombre });
     pendientesRef.current.delete(k);
     actualizarPendientes();
-    if (r.ok) guardarEstado(r.datos);
-    else setFallos((m) => new Map(m).set(k, { accion, texto: r.status === null ? "sin conexión" : "probá de nuevo" }));
+    if (r.ok) {
+      guardarEstado(r.datos);
+      return;
+    }
+    const q = queHacerConError(r);
+    if (q.tipo === "reintentar") setFallos((m) => new Map(m).set(k, { accion, texto: q.texto }));
+    else if (q.tipo === "envio-nuevo") avisarEnvioNuevo(accion === "marcar" ? "El corte que marcaste no se guardó." : "El corte que desmarcaste no se guardó.");
+    else if (q.tipo === "sesion-vencida") setBloqueo({ tipo: "sesion-vencida" });
+    else setAviso({ origen: "accion", texto: q.texto });
   }
 
   async function accionDePlaca(placa: PlacaApiOk, accion: AccionPlaca) {
@@ -155,8 +249,19 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
     setOcupada(true);
     const r = await mandarEvento(proyectoUuid, placa.placaId, { accion, base: estado.seq, trabajoUuid: cortes.trabajoUuid, nombre });
     setOcupada(false);
-    if (r.ok) guardarEstado(r.datos);
-    else setAviso(`No se guardó: ${r.status === null ? "sin conexión" : "probá de nuevo"}.`);
+    if (r.ok) {
+      guardarEstado(r.datos);
+      return;
+    }
+    const q = queHacerConError(r);
+    if (q.tipo === "conflicto") {
+      // D-R4-3: el 409 trae el estado actual; se toma tal cual.
+      if (esEstado(r.cuerpo?.estado)) guardarEstado(r.cuerpo.estado);
+      setAviso({ origen: "accion", texto: q.texto });
+    } else if (q.tipo === "reintentar") setAviso({ origen: "accion", texto: `No se guardó: ${q.texto}.`, reintentar: accion });
+    else if (q.tipo === "envio-nuevo") avisarEnvioNuevo(accion === "deshacer" ? "«Deshacer» no se guardó." : "«Reiniciar» no se guardó.");
+    else if (q.tipo === "sesion-vencida") setBloqueo({ tipo: "sesion-vencida" });
+    else setAviso({ origen: "accion", texto: q.texto });
   }
 
   const alCambiarNombre = (valor: string) => {
@@ -172,10 +277,23 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
     </button>
   );
 
+  if (bloqueo?.tipo === "sesion-vencida") return <AvisoErp titulo="La sesión venció" texto="Volvé a abrir desde el ERP." />;
+  if (bloqueo?.tipo === "envio-nuevo") {
+    return (
+      <AvisoErp
+        titulo="Llegó una versión nueva del proyecto desde el ERP"
+        texto={`${bloqueo.noSeGuardo ? `${bloqueo.noSeGuardo} ` : ""}Recargá para ver los cortes del envío nuevo.`}
+      >
+        <button type="button" onClick={recargar} className="mt-4 min-h-11 rounded bg-orange-500 px-4 font-medium text-white hover:bg-orange-600">
+          Recargar
+        </button>
+      </AvisoErp>
+    );
+  }
   if (carga.tipo === "cargando") return <AvisoErp titulo="Cargando los cortes…" />;
   if (carga.tipo === "error" || !cortes) {
     return (
-      <AvisoErp titulo="No se pudieron cargar los cortes" texto="Probá de nuevo en un rato.">
+      <AvisoErp titulo="No se pudieron cargar los cortes" texto={carga.tipo === "error" ? carga.mensaje : undefined}>
         <div className="mt-4">{botonActualizar}</div>
       </AvisoErp>
     );
@@ -213,9 +331,25 @@ export function SeccionCortes({ proyectoUuid }: { proyectoUuid: string }) {
       </header>
       <p className={`mt-2 rounded px-3 py-2 text-xs ring-1 ${oscuro ? "bg-slate-800 ring-slate-600" : "bg-amber-50 text-amber-950 ring-amber-200"}`}>{TEXTO_ORDEN_PROPUESTO}</p>
       {aviso && (
-        <p role="status" className={`mt-3 rounded px-3 py-2 font-semibold ring-2 ${oscuro ? "ring-red-400" : "text-red-800 ring-red-300"}`}>
-          {aviso}
-        </p>
+        <div data-aviso role="alert" className={`mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded px-3 py-2 font-semibold ring-2 ${oscuro ? "ring-red-400" : "text-red-800 ring-red-300"}`}>
+          <span>{aviso.texto}</span>
+          {aviso.reintentar && placaOk && (
+            <button
+              type="button"
+              onClick={() => void accionDePlaca(placaOk, aviso.reintentar!)}
+              className={`min-h-11 min-w-11 rounded px-4 ring-2 ${oscuro ? "ring-red-300" : "ring-red-600"}`}
+            >
+              Reintentar
+            </button>
+          )}
+        </div>
+      )}
+
+      {cortes.svg.estado !== "guardado" && (
+        <section data-sin-svg className={`mt-4 rounded-xl px-4 py-4 ring-1 ${oscuro ? "bg-slate-800 ring-slate-700" : "bg-white ring-slate-200"}`}>
+          <p className="text-base font-medium">{cortes.svg.estado === "error" ? cortes.svg.mensaje : TEXTO_SIN_SVG}</p>
+          <div className="mt-3">{botonActualizar}</div>
+        </section>
       )}
 
       {placas.length > 0 && (

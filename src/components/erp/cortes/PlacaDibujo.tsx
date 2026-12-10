@@ -41,7 +41,8 @@ function Rotulo({ pieza, lineas, className, pantalla }: { pieza: PiezaApi; linea
 }
 
 function claseCorte(hecho: boolean, siguiente: boolean, pendiente: boolean): string {
-  const estado = hecho ? "stroke-slate-300" : siguiente ? "stroke-orange-500" : "stroke-slate-700";
+  // Hecho: slate-500 punteado, no el slate-300 del §6.5, que sobre el borde de las piezas no se veía (U-pantalla, §14).
+  const estado = hecho ? "stroke-slate-500" : siguiente ? "stroke-orange-500" : "stroke-slate-700";
   return pendiente ? `${estado} animate-pulse` : estado;
 }
 
@@ -89,7 +90,20 @@ export function PlacaDibujo({
       {piezas.map((p) => {
         const cortada = vista.cortadas.has(p.indice);
         return (
-          <g key={p.indice} data-pieza={p.indice} role="button" tabIndex={0} aria-label={ariaPieza(p, cortada)} className={`cursor-pointer outline-none ${cortada ? "opacity-40" : ""}`}>
+          <g
+            key={p.indice}
+            data-pieza={p.indice}
+            role="button"
+            tabIndex={0}
+            aria-label={ariaPieza(p, cortada)}
+            // Enter y Espacio abren la mini-ficha (§6.5); el toque lo decide el <svg>.
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              onPieza(p.indice);
+            }}
+            className={`cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-orange-500 ${cortada ? "opacity-40" : ""}`}
+          >
             <rect
               x={p.x}
               y={p.y}

@@ -9,7 +9,9 @@ import {
   etiquetaPestana,
   formatoMm,
   horaCorta,
+  mensajeDeCarga,
   nombreVisible,
+  queHacerConError,
   objetivoDelToque,
   RADIO_TOQUE_PX,
   resumenDePieza,
@@ -252,5 +254,33 @@ describe("textos de la pantalla", () => {
     expect(textoRegistro({ seq: 3, tipo: "hecho", corteId: P1.H1, usuario: "Ana", en: "2026-12-01T14:05:00Z" }, orden)).toBe("11:05 · Ana marcó el corte 3");
     expect(textoRegistro({ seq: 4, tipo: "deshecho", corteId: P1.V1, usuario: "Bruno", en: "2026-12-01T14:06:00Z" }, orden)).toBe("11:06 · Bruno desmarcó el corte 1");
     expect(textoRegistro({ seq: 5, tipo: "reinicio", corteId: null, usuario: "Ana", en: "2026-12-01T14:07:00Z" }, orden)).toBe("11:07 · Ana reinició la placa");
+  });
+});
+
+describe("Errores de la API → qué hace la pantalla (§6.5; sin códigos técnicos a la vista)", () => {
+  it.each([
+    [{ status: null, error: null }, { tipo: "reintentar", texto: "sin conexión" }],
+    [{ status: 503, error: "ocupado" }, { tipo: "reintentar", texto: "el sistema está ocupado" }],
+    [{ status: 400, error: "pedido-invalido" }, { tipo: "reintentar", texto: "probá de nuevo" }],
+    [{ status: 500, error: null }, { tipo: "reintentar", texto: "probá de nuevo" }],
+    [{ status: 401, error: "no-autenticada" }, { tipo: "sesion-vencida" }],
+    [{ status: 403, error: "origen" }, { tipo: "explicar", texto: "No se pudo guardar desde esta página. Volvé a abrir la pantalla desde el ERP." }],
+    [{ status: 404, error: "envio-nuevo" }, { tipo: "envio-nuevo" }],
+    [{ status: 404, error: "no-encontrado" }, { tipo: "explicar", texto: "Esta placa ya no está en el envío. Tocá «Actualizar»." }],
+    [{ status: 404, error: "no-es-placa" }, { tipo: "explicar", texto: "Esta placa ya no está en el envío. Tocá «Actualizar»." }],
+    [{ status: 409, error: "desactualizado" }, { tipo: "conflicto", texto: "Otra persona cambió los cortes: se actualizó la lista. Revisá y volvé a intentar." }],
+    [{ status: 409, error: "nada-que-deshacer" }, { tipo: "conflicto", texto: "No había nada para deshacer: se actualizó la lista." }],
+  ] as const)("queHacerConError(%j)", (e, esperado) => {
+    expect(queHacerConError(e)).toEqual(esperado);
+  });
+
+  it.each([
+    [{ status: null, error: null }, "Sin conexión. Revisá la red y tocá «Actualizar»."],
+    [{ status: 404, error: "no-encontrado" }, "Este proyecto todavía no tiene un envío para cortar. Envialo desde el ERP."],
+    [{ status: 404, error: "sin-listado" }, "El envío no trae un listado de piezas que se pueda leer. Volvé a enviar el proyecto desde el ERP."],
+    [{ status: 500, error: null }, "Probá de nuevo en un rato."],
+    [{ status: 401, error: "no-autenticada" }, null],
+  ] as const)("mensajeDeCarga(%j): null = sesión vencida", (e, esperado) => {
+    expect(mensajeDeCarga(e)).toBe(esperado);
   });
 });

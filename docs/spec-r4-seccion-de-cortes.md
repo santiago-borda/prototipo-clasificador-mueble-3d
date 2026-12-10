@@ -619,6 +619,8 @@ Orden esperado: H2, V1, H1. Cortes por pieza: índice 0 = {H1, V1}; índice 1 = 
 
 Al 07/12/2026, **R4-09 a R4-26 y R4-62 están Implementados** (R4-A: R4-09 a R4-19 y R4-62; R4-B: R4-20 a R4-26, con D-R4-5 sumada el mismo día). Ninguno está Demostrado: no hay SVG de Casa Mueble. **R4-30 a R4-35 están Implementados** (R4-C, 07/12: memoria y PostgreSQL local descartable). Al 10/12, **R4-01 a R4-05 están Implementados** (R4-D: sin base y con PostgreSQL local descartable). **R4-36 a R4-38 y R4-40 a R4-43 están Implementados** (R4-E, 10/12: sin base y con PostgreSQL local descartable). El resto está Planificado.
 
+**Numeración:** los números saltados (R4-06 a R4-08, R4-27 a R4-29, R4-39 y R4-59) no están asignados a ningún requisito. R4-36 a R4-38 no son de la sesión R4-C aunque sigan a R4-35: están en la tabla E y se hicieron en R4-E.
+
 ### A. Recepción de `svgPlacas` (sesión R4-D)
 | Id | Requisito | Prueba | Estado |
 |---|---|---|---|

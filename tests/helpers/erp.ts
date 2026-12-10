@@ -26,8 +26,12 @@ export const SVGS_SINTETICOS = ["sintetico-placa-1.svg", "sintetico-placa-2.svg"
   datos: new Uint8Array(readFileSync(path.resolve(__dirname, "..", "fixtures", "cortes", nombre))),
 }));
 
+const fixtureCortes = (nombre: string) => new Uint8Array(readFileSync(path.resolve(__dirname, "..", "fixtures", "cortes", nombre)));
+/** D-R4-9: modelo y listado del caso sintético de cortes (NO ES DATO REAL). */
+export const CASO_SINTETICO = { dae: fixtureCortes("sintetico-paneles.dae"), csv: fixtureCortes("sintetico-listado.csv") };
+
 export const [ANA, BRUNO, CARLA] = USUARIOS;
-export const [P_OLMO, P_SIN_ENVIAR, P_OTRA] = PROYECTOS;
+export const [P_OLMO, P_SIN_ENVIAR, P_OTRA, P_SINTETICO] = PROYECTOS;
 
 export interface Entorno {
   sim: ErpSimulado;
@@ -60,7 +64,7 @@ export function configDePrueba(extra: Partial<ConfigErp> = {}): ConfigErp {
 export function crearEntorno(opciones: { config?: Partial<ConfigErp>; fetchApp?: (fetchSim: typeof fetch) => typeof fetch } = {}): Entorno {
   let reloj = Date.parse("2026-11-20T12:00:00.000Z");
   const ahora = () => reloj;
-  const sim = crearErpSimulado({ daeOlmo: DAE_OLMO, svgsPlacas: SVGS_SINTETICOS, origenUcp: UCP, base: BASE_ERP, ahora, enviarAUcp: (r) => postTrabajo(r, deps) });
+  const sim = crearErpSimulado({ daeOlmo: DAE_OLMO, svgsPlacas: SVGS_SINTETICOS, casoSintetico: CASO_SINTETICO, origenUcp: UCP, base: BASE_ERP, ahora, enviarAUcp: (r) => postTrabajo(r, deps) });
   const fetchSim: typeof fetch = async (input, init) => sim.manejar(new Request(input instanceof Request ? input : String(input), init));
   const registros: string[] = [];
   const config = configDePrueba(opciones.config);

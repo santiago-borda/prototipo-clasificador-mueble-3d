@@ -3,12 +3,14 @@
 //   - Auth: firma access tokens RS256 con una clave generada al arrancar (node:crypto) y sirve su JWKS y su
 //     descubrimiento. Claims: iss, sub, tenant_id, iat, nbf, exp (15 min por defecto), sin audiencia.
 //   - Login de desarrollo (guía §1): POST /api/session/login → `{ success, data: { accessToken } }`.
-//   - Blob: URLs firmadas (`?exp=&sig=`, HMAC, vencen a los 15 min) del zip del Olmo, de un CSV de piezas y (R4-04)
-//     del diagrama de placas: un zip con los SVG que recibe (`diagrama-placas.zip`) y el primero suelto
-//     (`diagrama-placa.svg`).
+//   - Blob: URLs firmadas (`?exp=&sig=`, HMAC, vencen a los 15 min) del zip del Olmo y de su CSV de piezas; del caso
+//     sintético de cortes (modelo y listado, D-R4-9) y de su diagrama de placas (R4-04): un zip con los SVG que
+//     recibe (`diagrama-placas.zip`) y el primero suelto (`diagrama-placa.svg`).
 //   - «Enviar a UCP»: POST /simulado/enviar arma el cuerpo del contrato §3 y llama a POST /api/trabajos de este
-//     sistema desde el servidor, con el Bearer del usuario (como haría el ERP). Manda siempre `svgPlacas` (objeto con
-//     url, nombre, version y sha256; R4-04), salvo la variante «sin-svg» («Enviar sin SVG»).
+//     sistema desde el servidor, con el Bearer del usuario (como haría el ERP). Manda el Olmo, sin `svgPlacas`.
+//   - «Enviar caso sintético de cortes» (D-R4-9; NO ES DATO REAL): el mismo pedido con `svgPlacas` (objeto con url,
+//     nombre, version y sha256), `sintetico-listado.csv` y el modelo de paneles planos de ese listado, siempre al
+//     proyecto sintético.
 //   - /anfitrion: página que hace de frontend del ERP (§5): embebe /erp/proyectos/{uuid} y manda erp:sesion y
 //     erp:token. Ver anfitrion.ts.
 // Es una función de `Request` a `Response`: servidor.ts la monta en node:http y las pruebas la llaman directo, sin red.
@@ -51,14 +53,18 @@ export const PROYECTOS: readonly ProyectoSimulado[] = [
   { uuid: "5e1a0000-0000-4000-8000-000000000142", codigo: "P-0142", nombre: "Escritorio Olmo (simulado)", cliente: "Cliente simulado", fechaEntrega: "2026-12-15", tenantId: TENANT_CM },
   { uuid: "5e1a0000-0000-4000-8000-000000000143", codigo: "P-0143", nombre: "Proyecto sin enviar (simulado)", cliente: "Cliente simulado", fechaEntrega: "2026-12-20", tenantId: TENANT_CM },
   { uuid: "5e1a0000-0000-4000-8000-000000000201", codigo: "P-0201", nombre: "Proyecto de otra carpintería (simulado)", cliente: "Otro cliente", fechaEntrega: "2027-01-10", tenantId: TENANT_OTRO },
+  { uuid: "5e1a0000-0000-4000-8000-000000009999", codigo: "SINTETICO", nombre: "Caso sintético de cortes (no es dato real)", cliente: "Dato sintético", fechaEntrega: "2026-12-31", tenantId: TENANT_CM },
 ];
+
+/** D-R4-9: el proyecto del caso sintético de cortes. */
+export const PROYECTO_SINTETICO = PROYECTOS[PROYECTOS.length - 1];
 
 /** «Listado de piezas» del Olmo con el formato de OpenCutList (docs/spec-importador-csv-envio.md §2). */
 export const CSV_SIMULADO = csvOlmo();
 /** Variante con filas con problemas (IC-4): C01 con guiones bajos de más y C05 con cantidad no entera. */
 export const CSV_SIMULADO_CON_PROBLEMAS = csvOlmoConProblemas();
 
-export const VARIANTES_ENVIO = ["ok", "sha256-malo", "sin-dae", "url-ajena", "csv-con-problemas", "sin-svg"] as const;
+export const VARIANTES_ENVIO = ["ok", "sha256-malo", "sin-dae", "url-ajena", "csv-con-problemas", "caso-sintetico"] as const;
 export type VarianteEnvio = (typeof VARIANTES_ENVIO)[number];
 
 export interface OpcionesErpSimulado {
@@ -69,6 +75,8 @@ export interface OpcionesErpSimulado {
    * tests/fixtures/cortes/, que NO es dato real). Van, en este orden, en el zip `diagrama-placas.zip`.
    */
   svgsPlacas: readonly { nombre: string; datos: Uint8Array }[];
+  /** D-R4-9: modelo (.dae) y listado (CSV) del caso sintético de cortes, de tests/fixtures/cortes/ (NO ES DATO REAL). */
+  casoSintetico: { dae: Uint8Array; csv: Uint8Array };
   /** Origen de este sistema (UCP): iframe del anfitrión y destino de «Enviar a UCP». */
   origenUcp: string;
   /** URL propia del simulado (issuer `${base}/`, JWKS y blobs). Tiene que ser la ERP_SIMULADO_URL de la app. */
@@ -87,10 +95,10 @@ export interface ErpSimulado {
   emitirToken(sub: string, opciones?: { venceEnS?: number; tenantId?: string | null; issuer?: string }): Promise<string>;
   /** Cambia la clave de firma (kid nuevo), como una rotación del Auth del ERP. */
   rotarClave(): void;
-  /** Cuerpo de POST /api/trabajos para un proyecto, con URLs firmadas nuevas. */
   /**
-   * Cuerpo de POST /api/trabajos para un proyecto, con URLs firmadas nuevas. `conSvg` suma `svgPlacas` (lo que hace
-   * «Enviar a UCP»); sin él, el cuerpo es el del contrato v1, como en las pruebas anteriores a R4.
+   * Cuerpo de POST /api/trabajos para un proyecto, con URLs firmadas nuevas. Sin `conSvg`, el Olmo y el cuerpo del
+   * contrato v1. Con `conSvg` (o la variante «caso-sintetico»), el caso sintético de cortes (D-R4-9): `svgPlacas`
+   * junto con `sintetico-listado.csv` y el modelo de ese listado.
    */
   cuerpoEnvio(proyectoUuid: string, opciones?: { variante?: VarianteEnvio; envioUuid?: string; conSvg?: boolean }): Record<string, unknown>;
   /** URL firmada (15 min) de un archivo del blob. */
@@ -139,6 +147,7 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
   if (opciones.svgsPlacas.length === 0) throw new Error("El ERP simulado necesita al menos un SVG de placa.");
   const zipPlacas = crearZip(opciones.svgsPlacas.map((s) => ({ nombre: s.nombre, datos: s.datos })));
   const svgPlacaSuelta = opciones.svgsPlacas[0].datos;
+  const zipSintetico = crearZip([{ nombre: "sintetico-paneles.dae", datos: opciones.casoSintetico.dae }]);
   const csv = new TextEncoder().encode(CSV_SIMULADO);
   const csvConProblemas = new TextEncoder().encode(CSV_SIMULADO_CON_PROBLEMAS);
   const archivos: Record<string, { datos: Uint8Array; tipo: string }> = {
@@ -148,6 +157,8 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
     "piezas-con-problemas.csv": { datos: csvConProblemas, tipo: "text/csv; charset=utf-8" },
     "diagrama-placas.zip": { datos: zipPlacas, tipo: "application/zip" },
     "diagrama-placa.svg": { datos: svgPlacaSuelta, tipo: "image/svg+xml" },
+    "sintetico-paneles.zip": { datos: zipSintetico, tipo: "application/zip" },
+    "sintetico-listado.csv": { datos: opciones.casoSintetico.csv, tipo: "text/csv; charset=utf-8" },
   };
 
   const firmaBlob = (nombre: string, exp: number) => createHmac("sha256", secretoBlob).update(`${nombre}.${exp}`).digest("base64url");
@@ -177,17 +188,20 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
     const proyecto = PROYECTOS.find((p) => p.uuid === proyectoUuid);
     if (!proyecto) throw new Error("Proyecto simulado desconocido.");
     const variante = o.variante ?? "ok";
-    const zip = variante === "sin-dae" ? "sin-dae.zip" : "olmo.zip";
+    const sintetico = o.conSvg === true || variante === "caso-sintetico";
+    const modelo = sintetico ? "sintetico-paneles.zip" : "olmo.zip";
+    const zip = variante === "sin-dae" ? "sin-dae.zip" : modelo;
+    const listado = sintetico ? "sintetico-listado.csv" : "piezas.csv";
     const urlModelo = variante === "url-ajena" ? "https://blob.ajeno.example/modelo.zip?sig=x" : urlFirmada(zip);
     return {
       version: 1,
       envioUuid: o.envioUuid ?? randomUUID(),
       proyecto: { uuid: proyecto.uuid, codigo: proyecto.codigo, nombre: proyecto.nombre, cliente: proyecto.cliente, fechaEntrega: proyecto.fechaEntrega },
-      modelo: { url: urlModelo, nombre: "olmo.zip", version: 3, sha256: variante === "sha256-malo" ? "0".repeat(64) : sha256(archivos[zip].datos) },
+      modelo: { url: urlModelo, nombre: modelo, version: sintetico ? 1 : 3, sha256: variante === "sha256-malo" ? "0".repeat(64) : sha256(archivos[zip].datos) },
       csv: variante === "csv-con-problemas"
         ? { url: urlFirmada("piezas-con-problemas.csv"), nombre: "piezas.csv", version: 2, sha256: sha256(csvConProblemas) }
-        : { url: urlFirmada("piezas.csv"), nombre: "piezas.csv", version: 1, sha256: sha256(csv) },
-      ...(o.conSvg && variante !== "sin-svg"
+        : { url: urlFirmada(listado), nombre: listado, version: 1, sha256: sha256(archivos[listado].datos) },
+      ...(sintetico
         ? { svgPlacas: { url: urlFirmada("diagrama-placas.zip"), nombre: "diagrama-placas.zip", version: 1, sha256: sha256(zipPlacas) } }
         : {}),
     };
@@ -229,7 +243,7 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
       const proyecto = PROYECTOS.find((p) => p.uuid === pedido) ?? PROYECTOS[0];
       const segundos = Number(url.searchParams.get("duracion") ?? duracion);
       return new Response(
-        paginaAnfitrion({ origenUcp: opciones.origenUcp, proyecto, proyectos: PROYECTOS, usuarios: USUARIOS, otroTenant: TENANT_OTRO, duracionS: Number.isInteger(segundos) && segundos >= 30 ? segundos : duracion }),
+        paginaAnfitrion({ origenUcp: opciones.origenUcp, proyecto, proyectos: PROYECTOS, sintetico: PROYECTO_SINTETICO, usuarios: USUARIOS, otroTenant: TENANT_OTRO, duracionS: Number.isInteger(segundos) && segundos >= 30 ? segundos : duracion }),
         { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
       );
     }
@@ -244,10 +258,11 @@ export function crearErpSimulado(opciones: OpcionesErpSimulado): ErpSimulado {
     if (request.method === "POST" && ruta === "/simulado/enviar") {
       const cuerpo = (await request.json().catch(() => null)) as { usuario?: unknown; proyecto?: unknown; variante?: unknown; envioUuid?: unknown } | null;
       const usuario = USUARIOS.find((u) => u.sub === cuerpo?.usuario);
-      const proyecto = PROYECTOS.find((p) => p.uuid === cuerpo?.proyecto);
-      if (!usuario || !proyecto) return json({ error: "pedido-invalido" }, 400);
       const variante = VARIANTES_ENVIO.find((v) => v === cuerpo?.variante) ?? "ok";
-      const envio = cuerpoEnvio(proyecto.uuid, { variante, envioUuid: typeof cuerpo?.envioUuid === "string" ? cuerpo.envioUuid : undefined, conSvg: true });
+      // El caso sintético va siempre a su proyecto, sea cual sea el que se está viendo.
+      const proyecto = variante === "caso-sintetico" ? PROYECTO_SINTETICO : PROYECTOS.find((p) => p.uuid === cuerpo?.proyecto);
+      if (!usuario || !proyecto || (variante === "caso-sintetico" && usuario.tenantId !== proyecto.tenantId)) return json({ error: "pedido-invalido" }, 400);
+      const envio = cuerpoEnvio(proyecto.uuid, { variante, envioUuid: typeof cuerpo?.envioUuid === "string" ? cuerpo.envioUuid : undefined });
       const token = await emitirToken(usuario.sub);
       let respuesta: Response;
       try {

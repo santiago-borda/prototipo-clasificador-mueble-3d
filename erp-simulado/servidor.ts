@@ -16,12 +16,11 @@ const base = (process.env.ERP_SIMULADO_URL || "http://127.0.0.1:4010").replace(/
 const puerto = Number(new URL(base).port || 80);
 const origenUcp = process.env.UCP_URL || "http://localhost:3000";
 const dae = readFileSync(path.resolve(process.cwd(), "public", "models", "Olmo", "olmo.dae"));
-// R4-04: el diagrama de placas es el fixture sintético de R4 (FIXTURE SINTÉTICO — NO ES DATO REAL).
-const svgsPlacas = ["sintetico-placa-1.svg", "sintetico-placa-2.svg"].map((nombre) => ({
-  nombre,
-  datos: new Uint8Array(readFileSync(path.resolve(process.cwd(), "tests", "fixtures", "cortes", nombre))),
-}));
-const erp = crearErpSimulado({ daeOlmo: new Uint8Array(dae), svgsPlacas, origenUcp, base });
+// R4-04 y D-R4-9: el caso de cortes (placas, listado y paneles) es el fixture sintético de R4 (NO ES DATO REAL).
+const sintetico = (nombre: string) => new Uint8Array(readFileSync(path.resolve(process.cwd(), "tests", "fixtures", "cortes", nombre)));
+const svgsPlacas = ["sintetico-placa-1.svg", "sintetico-placa-2.svg"].map((nombre) => ({ nombre, datos: sintetico(nombre) }));
+const casoSintetico = { dae: sintetico("sintetico-paneles.dae"), csv: sintetico("sintetico-listado.csv") };
+const erp = crearErpSimulado({ daeOlmo: new Uint8Array(dae), svgsPlacas, casoSintetico, origenUcp, base });
 
 const servidor = createServer(async (req, res) => {
   try {

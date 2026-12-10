@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FIXTURE SINTÉTICO: NO ES DATO REAL. Paneles planos con los códigos y medidas de sintetico-listado.csv; no es un mueble armado. Lo genera scripts/paneles-sinteticos.ts: no editar a mano. -->
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit meter="0.001" name="millimeter"/><up_axis>Y_UP</up_axis></asset>
+<library_visual_scenes><visual_scene id="ESCENA">
+<node id="INST-0-1" name="instance_0"><matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix><instance_node url="#COMP-0"/></node>
+<node id="INST-1-1" name="instance_1"><matrix>1 0 0 1080 0 1 0 0 0 0 1 0 0 0 0 1</matrix><instance_node url="#COMP-1"/></node>
+<node id="INST-1-2" name="instance_2"><matrix>1 0 0 1584 0 1 0 0 0 0 1 0 0 0 0 1</matrix><instance_node url="#COMP-1"/></node>
+<node id="INST-2-1" name="instance_3"><matrix>1 0 0 2088 0 1 0 0 0 0 1 0 0 0 0 1</matrix><instance_node url="#COMP-2"/></node>
+<node id="INST-3-1" name="instance_4"><matrix>1 0 0 2788 0 1 0 0 0 0 1 0 0 0 0 1</matrix><instance_node url="#COMP-3"/></node>
+<node id="INST-4-1" name="instance_5"><matrix>1 0 0 3188 0 1 0 0 0 0 1 0 0 0 0 1</matrix><instance_node url="#COMP-4"/></node>
+</visual_scene></library_visual_scenes>
+<library_nodes>
+<node id="COMP-0" name="_0001-01-M01-C01"><instance_geometry url="#GEO-0"><bind_material><technique_common><instance_material symbol="Placa" target="#MAT"/></technique_common></bind_material></instance_geometry></node>
+<node id="COMP-1" name="_0001-01-M01-C07"><instance_geometry url="#GEO-1"><bind_material><technique_common><instance_material symbol="Placa" target="#MAT"/></technique_common></bind_material></instance_geometry></node>
+<node id="COMP-2" name="_9999-01-M01-C90"><instance_geometry url="#GEO-2"><bind_material><technique_common><instance_material symbol="Placa" target="#MAT"/></technique_common></bind_material></instance_geometry></node>
+<node id="COMP-3" name="_9999-01-M01-C91"><instance_geometry url="#GEO-3"><bind_material><technique_common><instance_material symbol="Placa" target="#MAT"/></technique_common></bind_material></instance_geometry></node>
+<node id="COMP-4" name="_9999-01-M01-C92"><instance_geometry url="#GEO-4"><bind_material><technique_common><instance_material symbol="Placa" target="#MAT"/></technique_common></bind_material></instance_geometry></node>
+</library_nodes>
+<library_geometries>
+<geometry id="GEO-0"><mesh>
+<source id="GEO-0-pos"><float_array id="GEO-0-arr" count="24">0 0 0 980 0 0 980 18 0 0 18 0 0 0 550 980 0 550 980 18 550 0 18 550</float_array>
+<technique_common><accessor count="8" source="#GEO-0-arr" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="GEO-0-vtx"><input semantic="POSITION" source="#GEO-0-pos"/></vertices>
+<triangles count="12" material="Placa"><input offset="0" semantic="VERTEX" source="#GEO-0-vtx"/><p>0 2 1 0 3 2 4 5 6 4 6 7 0 1 5 0 5 4 3 7 6 3 6 2 0 4 7 0 7 3 1 2 6 1 6 5</p></triangles>
+</mesh></geometry>
+<geometry id="GEO-1"><mesh>
+<source id="GEO-1-pos"><float_array id="GEO-1-arr" count="24">0 0 0 404 0 0 404 18 0 0 18 0 0 0 36 404 0 36 404 18 36 0 18 36</float_array>
+<technique_common><accessor count="8" source="#GEO-1-arr" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="GEO-1-vtx"><input semantic="POSITION" source="#GEO-1-pos"/></vertices>
+<triangles count="12" material="Placa"><input offset="0" semantic="VERTEX" source="#GEO-1-vtx"/><p>0 2 1 0 3 2 4 5 6 4 6 7 0 1 5 0 5 4 3 7 6 3 6 2 0 4 7 0 7 3 1 2 6 1 6 5</p></triangles>
+</mesh></geometry>
+<geometry id="GEO-2"><mesh>
+<source id="GEO-2-pos"><float_array id="GEO-2-arr" count="24">0 0 0 600 0 0 600 18 0 0 18 0 0 0 300 600 0 300 600 18 300 0 18 300</float_array>
+<technique_common><accessor count="8" source="#GEO-2-arr" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="GEO-2-vtx"><input semantic="POSITION" source="#GEO-2-pos"/></vertices>
+<triangles count="12" material="Placa"><input offset="0" semantic="VERTEX" source="#GEO-2-vtx"/><p>0 2 1 0 3 2 4 5 6 4 6 7 0 1 5 0 5 4 3 7 6 3 6 2 0 4 7 0 7 3 1 2 6 1 6 5</p></triangles>
+</mesh></geometry>
+<geometry id="GEO-3"><mesh>
+<source id="GEO-3-pos"><float_array id="GEO-3-arr" count="24">0 0 0 300 0 0 300 18 0 0 18 0 0 0 300 300 0 300 300 18 300 0 18 300</float_array>
+<technique_common><accessor count="8" source="#GEO-3-arr" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="GEO-3-vtx"><input semantic="POSITION" source="#GEO-3-pos"/></vertices>
+<triangles count="12" material="Placa"><input offset="0" semantic="VERTEX" source="#GEO-3-vtx"/><p>0 2 1 0 3 2 4 5 6 4 6 7 0 1 5 0 5 4 3 7 6 3 6 2 0 4 7 0 7 3 1 2 6 1 6 5</p></triangles>
+</mesh></geometry>
+<geometry id="GEO-4"><mesh>
+<source id="GEO-4-pos"><float_array id="GEO-4-arr" count="24">0 0 0 500 0 0 500 18 0 0 18 0 0 0 400 500 0 400 500 18 400 0 18 400</float_array>
+<technique_common><accessor count="8" source="#GEO-4-arr" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="GEO-4-vtx"><input semantic="POSITION" source="#GEO-4-pos"/></vertices>
+<triangles count="12" material="Placa"><input offset="0" semantic="VERTEX" source="#GEO-4-vtx"/><p>0 2 1 0 3 2 4 5 6 4 6 7 0 1 5 0 5 4 3 7 6 3 6 2 0 4 7 0 7 3 1 2 6 1 6 5</p></triangles>
+</mesh></geometry>
+</library_geometries>
+<library_materials><material id="MAT" name="Panel_sintetico"><instance_effect url="#FX"/></material></library_materials>
+<library_effects><effect id="FX"><profile_COMMON><technique sid="COMMON"><lambert><diffuse><color>1 1 1 1</color></diffuse></lambert></technique></profile_COMMON></effect></library_effects>
+<scene><instance_visual_scene url="#ESCENA"/></scene>
+</COLLADA>

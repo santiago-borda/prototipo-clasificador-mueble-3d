@@ -1,7 +1,8 @@
 // IE-13: página /anfitrion del ERP simulado. Hace de frontend del ERP según el contrato UCP v1 §5 (reemplaza al
 // host-erp.html, que Casa Mueble no mandó): embebe {UCP}/erp/proyectos/{uuid}, responde `ucp:listo` con
 // `erp:sesion`, manda `erp:token` antes de cada vencimiento y ajusta el alto con `ucp:alto`.
-// Botones: «Enviar a UCP» (con svgPlacas; y variantes con error), «Enviar sin SVG» (R4-04), renovar ya, token de otro usuario, tenant distinto, dejar de renovar
+// Botones: «Enviar a UCP» (el Olmo, sin svgPlacas; y variantes con error), «Enviar caso sintético de cortes» (D-R4-9: va
+// al proyecto sintético y lo muestra), renovar ya, token de otro usuario, tenant distinto, dejar de renovar
 // (la sesión vence a los `vence` + 60 s), tema y recargar. La página nunca muestra ni registra el token.
 
 import type { ProyectoSimulado, UsuarioSimulado } from "./erp";
@@ -14,6 +15,8 @@ export function paginaAnfitrion(o: {
   origenUcp: string;
   proyecto: ProyectoSimulado;
   proyectos: readonly ProyectoSimulado[];
+  /** D-R4-9: el proyecto del caso sintético de cortes. */
+  sintetico: ProyectoSimulado;
   usuarios: readonly UsuarioSimulado[];
   otroTenant: string;
   duracionS: number;
@@ -58,7 +61,7 @@ export function paginaAnfitrion(o: {
     <button id="enviar-sin-dae">Enviar zip sin .dae</button>
     <button id="enviar-ajena">Enviar con URL ajena</button>
     <button id="enviar-csv-malo">Enviar con CSV con problemas</button>
-    <button id="enviar-sin-svg">Enviar sin SVG</button>
+    <button id="enviar-sintetico">Enviar caso sintético de cortes</button>
   </div>
   <div class="controles">
     <button id="renovar">Renovar el token ya</button>
@@ -74,7 +77,8 @@ export function paginaAnfitrion(o: {
 <script>
 (function () {
   const ORIGEN_UCP = ${enScript(o.origenUcp)};
-  const PROYECTO = ${enScript({ uuid: o.proyecto.uuid, codigo: o.proyecto.codigo, nombre: o.proyecto.nombre })};
+  let PROYECTO = ${enScript({ uuid: o.proyecto.uuid, codigo: o.proyecto.codigo, nombre: o.proyecto.nombre })};
+  const SINTETICO = ${enScript({ uuid: o.sintetico.uuid, codigo: o.sintetico.codigo, nombre: o.sintetico.nombre })};
   const USUARIOS = ${enScript(o.usuarios.map((u) => ({ sub: u.sub, tenantId: u.tenantId })))};
   const OTRO_TENANT = ${enScript(o.otroTenant)};
   const DURACION = ${enScript(o.duracionS)};
@@ -141,6 +145,7 @@ export function paginaAnfitrion(o: {
     const c = await r.json();
     const cuerpo = c.cuerpo || {};
     anotar("POST /api/trabajos → " + c.status + " " + (cuerpo.estado || cuerpo.error || "") + (cuerpo.mensaje ? " · " + cuerpo.mensaje : ""));
+    return c.status;
   }
 
   function cargar() {
@@ -154,7 +159,13 @@ export function paginaAnfitrion(o: {
   document.getElementById("enviar-sin-dae").onclick = function () { enviar("sin-dae"); };
   document.getElementById("enviar-ajena").onclick = function () { enviar("url-ajena"); };
   document.getElementById("enviar-csv-malo").onclick = function () { enviar("csv-con-problemas"); };
-  document.getElementById("enviar-sin-svg").onclick = function () { enviar("sin-svg"); };
+  document.getElementById("enviar-sintetico").onclick = async function () {
+    const estado = await enviar("caso-sintetico");
+    if ((estado !== 200 && estado !== 201) || PROYECTO.uuid === SINTETICO.uuid) return;
+    PROYECTO = SINTETICO;
+    document.getElementById("proyecto").value = SINTETICO.uuid;
+    cargar();
+  };
   document.getElementById("renovar").onclick = function () { renovar(); };
   document.getElementById("otro").onclick = function () {
     const otro = USUARIOS.find(function (u) { return u.sub !== usuario.value; });

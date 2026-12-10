@@ -1,6 +1,6 @@
 # Spec — Integración con el ERP de Casa Mueble según el contrato UCP v1 (pre-entrega 25/11)
 
-Versión 0.4 (borrador) · 24/11/2026 · Estado: **propuesta, a aprobar por el equipo**. Sobre la 0.3 (20/11) solo agrega `svgPlacas` (§12 y TIE-23).
+Versión 0.4 · 24/11/2026, completada el 10/12/2026 en la sesión R4-D · Estado: **propuesta, a aprobar por el equipo**. Sobre la 0.3 (20/11): `svgPlacas` (§12, TIE-23 y TIE-23f a TIE-23n), tal como lo enmienda el §7 de `spec-r4-seccion-de-cortes.md` (v0.2 aprobada por el equipo el 04/12), y dos correcciones de texto sin cambio de código: `success` en lugar de `recibido` (IE-7, TIE-12, §9) e IE-11 con `/ingresar` y `/api/erp/ingresar`.
 Reemplaza a `claude/spec-integracion-erp-minima-v0.2.md`. Fuente: contrato y guía que mandó Casa Mueble el 20/11 (`casa-mueble/contrato-ucp-v1.md` y `casa-mueble/guia-autenticacion-qa.md`). En esos documentos, "UCP" es este sistema.
 Rama: `erp-integracion-minima`, desde `fable/s2-base-de-datos`. **Primero `git merge fable/s2-base-de-datos`.**
 
@@ -59,13 +59,13 @@ Se mantienen la sesión propia con cookie, el tenant tomado del token, la polít
   - Cuerpo validado con esquema (`version: 1`, `envioUuid`, `proyecto`, `modelo`, `csv`).
   - **Idempotencia:** `(tenant, envioUuid)` único. Si ya existe, responde 200 con el mismo `trabajoUuid` sin volver a descargar; si es nuevo, 201.
   - **Descarga:** solo `https` y hosts de `ERP_BLOB_ORIGENES` (evita SSRF), con tamaño máximo y timeout. Descarga al recibir el pedido, porque las URLs vencen a los 15 min. Verifica el `sha256` de los dos archivos. El zip debe contener un `.dae` y no tener rutas con `..`.
-  - Guarda los archivos (IE-10), el proyecto y el trabajo con `estado: "recibido"`. Responde `{trabajoUuid, estado}`.
+  - Guarda los archivos (IE-10), el proyecto y el trabajo con `estado: "success"` (IE-I1: mandan las respuestas del 20/11, `casa-mueble/respuestas-20-11-contrato-ucp.md`; los estados son `pending | inProgress | success | failed`). Responde `{trabajoUuid, estado}`.
   - Errores: 400 con el esquema inválido, 401 con token inválido, 422 si el sha256 no coincide o el zip es inválido (con un mensaje legible para el usuario del ERP), 503 si falla la descarga (el contrato lo trata como reintentable).
   - **Minimización (decisión del equipo, ASUMIDO):** no se guarda `proyecto.cliente`, porque es un dato de un tercero que el sistema no usa.
 - **IE-8. `GET /api/trabajos/{trabajoUuid}`:** con el mismo Bearer; devuelve `{trabajoUuid, envioUuid, estado, mensaje, actualizadoEn}`. Un trabajo de otro tenant da 404.
 - **IE-9. Modelo de datos (migración `0002`):** `proyecto` suma `erp_proyecto_uuid` (único por tenant), `erp_codigo` y `fecha_entrega`. Tabla nueva `trabajo`: `uuid`, `tenant_id`, `envio_uuid` (único por tenant), `proyecto_id`, `estado`, `mensaje`, `modelo_sha256`, `modelo_version`, `csv_sha256`, `csv_version`, `creado`, `actualizado`. `tenant` suma `erp_tenant_id` único: si llega un `tenant_id` nuevo, se crea el tenant. Toda consulta filtra por tenant.
 - **IE-10. Almacenamiento:** interfaz `Almacen` (`guardar`, `leer`, por sha256). Implementación inicial en la base, con tamaño máximo configurable. ASUMIDO y reversible: se reemplaza cuando se decida dónde van los archivos (S3).
-- **IE-11. Login de desarrollo** (`/ingresar`, guía §1): habilitado solo con `ERP_LOGIN_DIRECTO=habilitado`; con `NODE_ENV=production`, error al arrancar. El login lo hace el servidor; después crea la sesión igual que IE-2. La contraseña no se guarda ni se registra.
+- **IE-11. Login de desarrollo** (guía §1): la página es `/ingresar` y el `POST` es `/api/erp/ingresar` (lo que estaba solo en IE-I11). Habilitado solo con `ERP_LOGIN_DIRECTO=habilitado`: si no, `/api/erp/ingresar` da 404; con `NODE_ENV=production`, error al arrancar. El login lo hace el servidor; después crea la sesión igual que IE-2. La contraseña no se guarda ni se registra.
 - **IE-12. Variables de entorno** (la URL de la API cambia entre QA y producción, como pidió Casa Mueble): `ERP_API_URL`, `ERP_ISSUER`, `ERP_WEB_ORIGEN`, `ERP_BLOB_ORIGENES`, `ERP_LOGIN_DIRECTO`, `ERP_MODO`. Se validan al arrancar: URLs `https` en producción, `ERP_ISSUER` con barra final, sin comodines. `.env.example` lista los nombres con los valores de QA, que no son secretos. Las credenciales de las invitaciones de QA van solo al `.env.local` de cada uno y nunca al repo ni al chat.
 - **IE-13. Simulado:** con `ERP_MODO=simulado` (prohibido en producción), un servidor `node:http` sin dependencias nuevas que: firma tokens RS256 con una clave generada en la prueba (`node:crypto`) y sirve su JWKS; sirve el zip del Olmo y un CSV con sha256 conocido; ofrece `GET /anfitrion?proyecto=<uuid>`, que hace de ERP según el §5 del contrato (envía `erp:sesion`, renueva con `erp:token`, tiene botones para vencer el token y para mandar un tenant distinto) y un botón "Enviar a UCP" que llama a `POST /api/trabajos`. Cuando llegue `host-erp.html` de Casa Mueble, también se prueba con ese.
 - **IE-14. Webhook (P2):** configuración por tenant (URL y secreto, el secreto cifrado con AES-256-GCM y `SESION_CLAVE`). Envía `trabajo.listo` o `trabajo.error` con `X-Ucp-Timestamp` y `X-Ucp-Firma = hex(HMAC-SHA256(secreto, "<timestamp>.<cuerpo crudo>"))`. Reintenta con backoff ante 5xx o timeout.
@@ -89,7 +89,7 @@ Alternativa descartada salvo que el equipo la prefiera: verificar RS256 con `nod
 | TIE-9 | Sin `erp:token` después del vencimiento: mensaje de sesión vencida |
 | TIE-10 | `ucp:alto` se emite al cambiar el contenido, con límite de frecuencia |
 | TIE-11 | Cabeceras: `/erp/*` con `frame-ancestors` del ERP; `/p/<qrId>` y el resto con `'none'` |
-| TIE-12 | `POST /api/trabajos` válido: 201, archivos guardados, `estado: "recibido"` |
+| TIE-12 | `POST /api/trabajos` válido: 201, archivos guardados, `estado: "success"` |
 | TIE-13 | Mismo `envioUuid` dos veces: 200, mismo `trabajoUuid`, sin segunda descarga |
 | TIE-14 | sha256 que no coincide, o zip sin `.dae` o con `..`: 422 legible |
 | TIE-15 | URL fuera de `ERP_BLOB_ORIGENES` o `http`: 400, sin descargar |
@@ -100,7 +100,16 @@ Alternativa descartada salvo que el equipo la prefiera: verificar RS256 con `nod
 | TIE-20 | `ERP_LOGIN_DIRECTO` o `ERP_MODO=simulado` con `NODE_ENV=production`: error al arrancar |
 | TIE-21 | `/p/<qrId>` sigue accesible sin sesión (PB-15) |
 | TIE-22 | Flujo completo con el anfitrión simulado: enviar el trabajo, abrir el iframe, ver el estado y el visor, renovar y vencer el token. Con Playwright si el repo ya lo tiene; si no, prueba manual con captura |
-| TIE-23 | `svgPlacas` (§12): sin el campo (línea base), `null`, string con URL del blob permitido, objeto y URL fuera de `ERP_BLOB_ORIGENES`: 201 `success` igual en todos, sin descargarlo ni guardarlo en el trabajo. Reenvío del mismo `envioUuid`: 200 sin descargar |
+| TIE-23 | `svgPlacas` (§12): la respuesta es la de la línea base en todos los casos (201 `success`; 200 al reenviar). Sin el campo o `null`: descarga solo modelo y CSV, SVG `ausente`. String con URL del blob permitido: descarga también el SVG, `guardado` con el sha256 calculado, el nombre del último segmento de la ruta y «sin verificar»; el trabajo (`GET /api/trabajos/{uuid}`) no lleva la URL ni `?sig=`. Objeto con su sha256: `guardado` con su versión; con un sha256 falso, `error` («no coincide con su sha256»). URL fuera de `ERP_BLOB_ORIGENES` o `http`: sin descargar, `error` (`url-rechazada`) sin la URL. Reenvío del mismo `envioUuid`: 200 sin descargar |
+| TIE-23f | Zip sin ningún `.svg`: `error` («el zip no trae ningún .svg») |
+| TIE-23g | Descarga del SVG con 5xx o red caída: 201 (no 503); `error` («no se pudo descargar») |
+| TIE-23h | Forma no reconocida (número, array, objeto sin `url`): `error` (`forma-no-reconocida`), sin descargar |
+| TIE-23i | SVG más grande que `ERP_SVG_MAX_BYTES`: `error` («más grande que el máximo») |
+| TIE-23j | SVG suelto (no zip) válido: `guardado` |
+| TIE-23k | Reintento de un `failed` con `svgPlacas`: descarga el SVG de nuevo y actualiza su estado |
+| TIE-23l | Logs del flujo: ninguno trae la URL del SVG, su query ni el nombre visible (IE-15) |
+| TIE-23m | Zip con una entrada que declara menos de lo que descomprime, y zip cuya suma declarada pasa `ERP_SVG_MAX_BYTES`: 201; `error`; nada guardado con la clase `svg` |
+| TIE-23n | El mensaje de todo `error` del SVG (f, g, h, i, m, sha256 malo y URL ajena) termina con «Volvé a enviar el proyecto desde el ERP.» |
 
 ## 7. Paradas
 - **U-dependencias:** `jose` (§5).
@@ -116,7 +125,7 @@ Alternativa descartada salvo que el equipo la prefiera: verificar RS256 con `nod
 ## 9. Riesgos
 - **Despliegue:** para U-erp-front hace falta este sistema publicado con `https`. La decisión pendiente de dónde corre la base de la demo pasa a bloquear esa prueba.
 - **Cookie en el iframe:** si el ERP y este sistema no comparten el dominio `casamueble.com.ar`, la cookie es de terceros y el navegador la bloquea. Alternativa: `SameSite=None; Secure; Partitioned`, o mandar el token como Bearer en cada pedido del cliente. Se decide al conocer las URLs (consulta 2).
-- **Importador CSV sin spec formal:** sin él, el trabajo queda en `recibido` y la pantalla muestra el visor sin el listado de piezas.
+- **Importador CSV sin spec formal:** sin él, el trabajo queda en `success` y la pantalla muestra el visor sin el listado de piezas.
 - **Cinco días hábiles:** si hay que recortar, primero IE-11 (alcanza con el simulado), después `ucp:alto` y el tema.
 
 ## 10. Consultas para Casa Mueble (Augusto)
@@ -154,13 +163,14 @@ Implementada en `erp-integracion-minima` (commits locales, sin push). Donde esta
 - **Hecho el 20/11:** TIE-22 a mano en el navegador contra el anfitrión simulado (declarado como simulado), con capturas del envío 201, el iframe, el visor, el 422 `failed`, la sesión vencida y las cabeceras `frame-ancestors`; y la suite completa contra PostgreSQL 17 local (972 pasan, 0 fallas).
 - **Pendiente:** U-erp-real; U-erp-front; IE-14.
 
-## 12. Borrador v0.4: `svgPlacas` en `POST /api/trabajos` (24/11)
-> `svgPlacas` es un campo aceptado e ignorado en la versión de prueba (IE-I19 a IE-I22). No figura en el contrato v1; su forma exacta está sin confirmar (consulta 76).
+## 12. v0.4: `svgPlacas` en `POST /api/trabajos` (24/11; enmendada por R4-D el 10/12)
+> `svgPlacas` no figura en el contrato v1; su forma exacta está sin confirmar (consulta 76). Lo que sigue es la enmienda del §7 de `spec-r4-seccion-de-cortes.md` (v0.2 aprobada por el equipo el 04/12), implementada en la sesión R4-D (`src/server/integracion/svgPlacas.ts`). Las formas que se aceptan, el contenido y los topes están en esa spec (A-01 a A-09).
 
-Casa Mueble informó el 24/11 que va a mandar `svgPlacas`: la URL de un zip con un `.svg` por placa, o `null`. Decisión del equipo (24/11), opción (a): en la pre-entrega se acepta y se ignora. El código no cambia.
+Casa Mueble informó el 24/11 que va a mandar `svgPlacas`: la URL de un zip con un `.svg` por placa, o `null`. Decisión del equipo (24/11), opción (a): en la pre-entrega se aceptaba y se ignoraba. Desde R4-D, `svgPlacas` deja de ignorarse: alimenta la sección de cortes. IE-I19 sigue vigente y se amplía; IE-I20, IE-I21 e IE-I22 cambian.
 
-- **IE-I19 (ASUMIDO).** Con `svgPlacas` ausente, `null`, string u objeto, `POST /api/trabajos` responde igual que sin el campo: 201 `{trabajoUuid, estado: "success"}` en un envío nuevo válido y 200 al reenviar el mismo `envioUuid`.
-- **IE-I20 (ASUMIDO).** `svgPlacas` no se descarga: la descarga solo recibe las URLs de `modelo` y `csv`.
-- **IE-I21 (ASUMIDO).** `svgPlacas` no se guarda: ni el trabajo ni el almacenamiento contienen ese valor.
-- **IE-I22 (ASUMIDO).** Una URL ajena a `ERP_BLOB_ORIGENES` dentro de `svgPlacas` no da 400 `url-rechazada`: no se valida porque no se usa.
+- **IE-I19 (vigente, ampliada).** Con `svgPlacas` ausente, `null`, string, objeto o **cualquier otro valor**, `POST /api/trabajos` responde lo mismo que sin el campo: 201 `{trabajoUuid, estado: "success"}` en un envío nuevo válido y 200 al reenviar el mismo `envioUuid`. Ningún problema del SVG cambia el código ni el cuerpo de la respuesta (A-07).
+- **IE-I20 (reemplazado por R4-D).** ~~`svgPlacas` no se descarga: la descarga solo recibe las URLs de `modelo` y `csv`.~~ Si `svgPlacas` trae una URL `https` de `ERP_BLOB_ORIGENES`, se descarga después del modelo y del CSV, con tope `ERP_SVG_MAX_BYTES` y el mismo timeout; se verifica su `sha256` si vino. Un reenvío idempotente (`success` o `inProgress`) no lo descarga; el reintento de un `failed` sí (IE-I15).
+- **IE-I21 (reemplazado por R4-D).** ~~`svgPlacas` no se guarda: ni el trabajo ni el almacenamiento contienen ese valor.~~ Los bytes van al almacén (clase `svg`) y el trabajo guarda `svg_status`, `svg_sha256`, `svg_name`, `svg_version` y `svg_message` (migración `0003_cortes`). Nunca la URL ni su query. `GET /api/trabajos/{uuid}` no cambia.
+- **IE-I22 (enmendada).** ~~No se valida porque no se usa.~~ Una URL de `svgPlacas` ajena a `ERP_BLOB_ORIGENES`, o `http`, **no se descarga** y deja el SVG en `error` (`url-rechazada`); el envío sigue 201 (A-08). No da 400.
 - Sin cambios: un cuerpo de más de 64 KB da 400 y una `version` distinta de 1 da 400.
+- **Precisiones de R4-D (a revisar por el equipo; detalle en el §14 de la spec R4):** un trabajo `failed` no recibe el SVG y queda `ausente`; el registro suma los campos `svg` y `motivoSvg` solo cuando el envío trae `svgPlacas`; el almacén rechaza un sha256 que no sea de 64 hexadecimales en minúsculas (`Sha256InvalidoError`).

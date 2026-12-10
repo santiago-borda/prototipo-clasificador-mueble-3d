@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createFileAlmacen } from "@/files/almacen";
 import { ArchivoDemasiadoGrandeError, TipoNoPermitidoError } from "@/files/errors";
 import { createMemoryFileStore } from "@/files/memory";
-import { TenantInexistenteError, type Almacen, type NewStoredFile, type Persistence } from "@/persistence/ports";
+import { Sha256InvalidoError, TenantInexistenteError, type Almacen, type NewStoredFile, type Persistence } from "@/persistence/ports";
 import type { PersistenceFactory } from "./contract";
 
 const SHA = (c: string) => c.repeat(64);
@@ -95,6 +95,25 @@ export function almacenSvgContract(label: string, factory: PersistenceFactory): 
       ["FileStore + stored_file (blob o local)", (p) => createFileAlmacen({ store: createMemoryFileStore(), files: p.files }, { svgMaxBytes: 5 * 1024 * 1024 })],
     ];
     for (const [nombre, almacenDe] of casos) {
+      it(`${nombre}: R4-D, un sha256 que no es hexadecimal de 64 en minúsculas lanza Sha256InvalidoError al guardar y al leer`, async () => {
+        const p = await factory();
+        try {
+          const a = await p.tenants.create({ name: "A" });
+          const almacen = almacenDe(p);
+          const bueno = sha256(SVG_SUELTO);
+          for (const malo of [bueno.toUpperCase(), `${bueno.slice(0, 63)}A`, bueno.slice(0, 63), `${bueno}0`, ` ${bueno}`, ""]) {
+            await expect(almacen.guardar(a.id, malo, SVG_SUELTO, "svg")).rejects.toThrow(Sha256InvalidoError);
+            await expect(almacen.leer(a.id, malo)).rejects.toThrow(Sha256InvalidoError);
+          }
+          // Nada quedó guardado con ninguno de esos: el bueno sigue sin estar.
+          expect(await almacen.leer(a.id, bueno)).toBeNull();
+          await almacen.guardar(a.id, bueno, SVG_SUELTO, "svg");
+          expect(hex(await almacen.leer(a.id, bueno))).toBe(hex(SVG_SUELTO));
+        } finally {
+          await p.close();
+        }
+      });
+
       it(`${nombre}: ida y vuelta del zip y del SVG suelto por (tenantId, sha256); otra carpintería lee null`, async () => {
         const p = await factory();
         try {

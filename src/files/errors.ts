@@ -56,3 +56,14 @@ export class Sha256DistintoError extends Error {
     this.name = "Sha256DistintoError";
   }
 }
+
+/**
+ * R4-D: el almacén recibe un sha256 que no es de 64 caracteres hexadecimales en minúsculas (R4 §6.4). Antes, la tabla
+ * `file_content` lo buscaba tal cual y no encontraba nada sin avisar. No lleva el valor recibido.
+ */
+export class Sha256InvalidoError extends Error {
+  constructor() {
+    super("El sha256 del archivo tiene que ser de 64 caracteres hexadecimales en minúsculas.");
+    this.name = "Sha256InvalidoError";
+  }
+}

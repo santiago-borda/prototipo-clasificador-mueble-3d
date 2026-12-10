@@ -244,6 +244,8 @@ export interface CutEventRepository {
  */
 // S3: los tipos de los archivos viven en src/files/meta.ts (src/files no puede importar src/persistence, PB-13).
 export type { FileRepository, NewStoredFile, StoredFileMeta } from "@/files/meta";
+/** R4-D: `Almacen.guardar` y `leer` con un sha256 que no es de 64 hexadecimales en minúsculas. */
+export { Sha256InvalidoError } from "@/files/errors";
 import type { FileRepository } from "@/files/meta";
 
 export interface Almacen {
@@ -252,6 +254,7 @@ export interface Almacen {
    * el diagrama de placas, zip o SVG suelto (R4 §6.4); se lee con `leer(tenantId, svg_sha256)`.
    */
   guardar(tenantId: string, sha256: string, datos: Uint8Array, clase?: "modelo" | "csv" | "svg"): Promise<void>;
+  /** `sha256`: 64 hexadecimales en minúsculas, también en `guardar`; si no, `Sha256InvalidoError` (R4-D). */
   leer(tenantId: string, sha256: string): Promise<Uint8Array | null>;
 }
 
@@ -408,6 +411,18 @@ export class TrabajoConEventosDeCorteError extends Error {
   constructor(readonly jobId: string) {
     super(`El trabajo ${jobId} tiene checks de corte registrados: no se borra.`);
     this.name = "TrabajoConEventosDeCorteError";
+  }
+}
+
+/**
+ * R4-D (revisión del 10/12 de R4-C): `createSqlPersistence` recibió una transacción de Kysely. Sus funciones abren
+ * transacciones propias y `cutEvents.append` traduce la violación de `cut_event_seq_uq`: dentro de una transacción
+ * ajena, PostgreSQL la dejaría abortada (haría falta un savepoint). Se pasa la base, no una transacción.
+ */
+export class TransaccionNoAdmitidaError extends Error {
+  constructor() {
+    super("createSqlPersistence recibe la base (Kysely), no una transacción.");
+    this.name = "TransaccionNoAdmitidaError";
   }
 }
 

@@ -2,6 +2,7 @@
 // el CSV de cada envío, por sha256) sobre `FileStore` + `stored_file`, en lugar de la tabla `file_content`. Solo
 // servidor. Lo elige `FILE_STORE` (src/server/archivos.ts); sin esa variable, todo sigue en la base, como antes.
 
+import { assertSha256 } from "./keys";
 import { readFileBySha256, saveFile, type FileDeps } from "./usecases";
 
 /** Qué archivo del envío es: el modelo (zip), el listado (CSV) o el diagrama de placas (zip o SVG suelto, R4 §6.4). */
@@ -51,11 +52,13 @@ function claseDe(datos: Uint8Array, clase: ClaseDelEnvio | undefined, limites: L
 export function createFileAlmacen(deps: FileDeps, limites: LimitesAlmacen = {}): AlmacenDeArchivos {
   return {
     async guardar(tenantId, sha256, datos, clase) {
+      assertSha256(sha256);
       const c = claseDe(datos, clase, limites);
       await saveFile(deps, tenantId, { kind: c.kind, contentType: c.contentType, originalName: c.nombre, body: datos, uploadedBy: "erp", expectedSha256: sha256, maxBytes: c.maxBytes });
     },
     async leer(tenantId, sha256) {
-      const leido = await readFileBySha256(deps, tenantId, sha256.toLowerCase());
+      assertSha256(sha256);
+      const leido = await readFileBySha256(deps, tenantId, sha256);
       return leido ? leido.body : null;
     },
   };

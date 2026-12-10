@@ -45,6 +45,7 @@ import {
   toStoredFile,
   toStoredFileRow,
 } from "../mappersErp";
+import { assertSha256 } from "@/files/keys";
 import { defaultDeps } from "../deps";
 import type {
   CutEventRow,
@@ -363,11 +364,13 @@ export function createMemoryPersistence(overrides: Partial<PersistenceDeps> = {}
   const almacen: Almacen = {
     async guardar(tenantId, sha256, datos) {
       requireTenant(tenantId);
+      assertSha256(sha256);
       if (db.file_content.some((f) => f.tenant_id === tenantId && f.sha256 === sha256)) return;
       db.file_content.push({ tenant_id: tenantId, sha256, bytes: datos.length, content: datos.slice(), created_at: deps.now() });
     },
     async leer(tenantId, sha256) {
       assertTenant(tenantId);
+      assertSha256(sha256);
       const row = db.file_content.find((f) => f.tenant_id === tenantId && f.sha256 === sha256);
       return row ? row.content.slice() : null;
     },

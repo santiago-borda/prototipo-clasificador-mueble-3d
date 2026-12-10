@@ -4,6 +4,7 @@
 // Cada escritura corre en una transacción: o queda todo o no queda nada.
 
 import type { Kysely } from "kysely";
+import { assertSha256 } from "@/files/keys";
 import { defaultDeps } from "../deps";
 import { assertDefValido, parseRunDocument, parseStatus, qrIdsOf, toEngineRunRow, toFurnitureDef, toPieceRows, toVersionRows } from "../mappers";
 import {
@@ -31,6 +32,7 @@ import {
   TenantInexistenteError,
   TrabajoConEventosDeCorteError,
   TrabajoSinCausaError,
+  TransaccionNoAdmitidaError,
   VersionInmutableError,
   type Almacen,
   type CutEventRepository,
@@ -99,6 +101,7 @@ async function firstQrTaken(q: Q, qrIds: readonly string[], exceptFurnitureId?: 
 }
 
 export function createSqlPersistence(db: Kysely<Database>, overrides: Partial<PersistenceDeps> = {}): Persistence {
+  if (db.isTransaction) throw new TransaccionNoAdmitidaError();
   const deps: PersistenceDeps = { ...defaultDeps, ...overrides };
 
   const tenants: TenantRepository = {
@@ -440,6 +443,7 @@ export function createSqlPersistence(db: Kysely<Database>, overrides: Partial<Pe
   const almacen: Almacen = {
     async guardar(tenantId, sha256, datos) {
       assertTenant(tenantId);
+      assertSha256(sha256);
       await db.transaction().execute(async (trx) => {
         await requireTenant(trx, tenantId);
         const existe = await trx.selectFrom("file_content").select("sha256").where("tenant_id", "=", tenantId).where("sha256", "=", sha256).executeTakeFirst();
@@ -452,6 +456,7 @@ export function createSqlPersistence(db: Kysely<Database>, overrides: Partial<Pe
     },
     async leer(tenantId, sha256) {
       assertTenant(tenantId);
+      assertSha256(sha256);
       const row = await db.selectFrom("file_content").select("content").where("tenant_id", "=", tenantId).where("sha256", "=", sha256).executeTakeFirst();
       return row ? new Uint8Array(row.content) : null;
     },

@@ -561,9 +561,28 @@ Casos nuevos de TIE-23 (todos responden 201 o 200 como la línea base):
 ---
 
 ## 8. Otras enmiendas (se aplican al aprobar esta spec)
-- `docs/spec-esquema-pdf.md` §9 y RP10: R4 deja de depender del PDF; la unidad del check es el corte del SVG (D-02). El supuesto de «una casilla por pieza física por tablero» queda reemplazado.
-- `docs/modelo-de-datos.md` entidad 13: `board_sheet` y `cut_check` se reemplazan, para el flujo del ERP, por `cut_event` ligado a `job` y a la placa (A-13, A-15). La relación con `physical_piece` (S6) queda para cuando exista la versión de diseño del ERP.
-- `docs/spec-s6-experiencia-operario.md` S6-D12: el check de cortes sale de S6 y lo cubre esta spec.
+Las tres se aplicaron el 11/12 en el commit «R4: enmiendas del §8 en el esquema del PDF, el modelo de datos y S6» (el que trae este texto; no puede citar su propio hash).
+
+- **Aplicada (11/12).** `docs/spec-esquema-pdf.md` §9 y RP10: R4 deja de depender del PDF; la unidad del check es el corte del SVG (D-02). El supuesto de «una casilla por pieza física por tablero» queda reemplazado.
+- **Aplicada (11/12).** `docs/modelo-de-datos.md` entidad 13: `board_sheet` y `cut_check` se reemplazan, para el flujo del ERP, por `cut_event` ligado a `job` y a la placa (A-13, A-15). La relación con `physical_piece` (S6) queda para cuando exista la versión de diseño del ERP.
+- **Aplicada (11/12).** `docs/spec-s6-experiencia-operario.md` S6-D12: el check de cortes sale de S6 y lo cubre esta spec.
+
+**Contradicciones que quedan (sin resolver: decide el equipo).** Son partes de esos documentos que el §8 no nombra y que todavía dicen otra cosa.
+
+| # | Dónde | Qué dice |
+|---|---|---|
+| E-1 | `spec-esquema-pdf.md` §1, punto 4 | El documento «deja los datos que necesita la sección de cortes (R4, §9)» |
+| E-2 | `spec-esquema-pdf.md` §10, fila «RP10 R4» | La traza a TP-08, TP-09 y TP-70. TP-70 prueba las casillas por pieza física (`test-plan-esquema-pdf.md`; `it.todo` en `tests/pdf.todo.test.ts`) |
+| E-3 | `spec-esquema-pdf.md` §11 | «R4: piezas por tablero contra "cortes verticales primero"» y la pregunta «¿el check es por pieza física por tablero…?» |
+| E-4 | `modelo-de-datos.md` §3 | El diagrama sigue con `board_sheet` y `cut_check`, ligado a `physical_piece`; no tiene `cut_event` |
+| E-5 | `modelo-de-datos.md` §4.3 | La pieza física existe para contar: «un check por pieza física por tablero» |
+| E-6 | `modelo-de-datos.md` §2, «Autor (en 13, 15 y 16)» | Pide `actor_kind`, `user_id` y `device_id`; `cut_event` tiene `erp_user_id` y `display_name` |
+| E-7 | `modelo-de-datos.md` §2 | La entidad 13 ahora cuelga de `job`, que no está entre las entidades del modelo |
+| E-8 | `spec-s6` §1 (punto 5), §3 (`marcarCorte`, `PiezaFisicaInexistenteError`), §5 (PO-14), §7 (fila del check de cortes) y §8 (paso 5) | S6 sigue haciendo el check de cortes por pieza física |
+| E-9 | `spec-s6` S6-D9 y `modelo-de-datos.md` §4.5 | El evento de uso `corte-marcado` sigue en el catálogo; R4 no registra eventos de uso |
+| E-10 | `spec-s6` S6-D12 (antes) y `modelo-de-datos.md` entidad 7 | S6-D12 era la única decisión que creaba `physical_piece`; la entidad 7 la sigue fechando en S6 |
+
+Fuera de los tres documentos, `consultas-casa-mueble-arquitectura.md` (CA-15) todavía asume «un check por pieza física por tablero, sin orden».
 
 ---
 
@@ -826,6 +845,7 @@ Se suman a las consultas abiertas; numeración provisoria.
 - **Textos de medidas dentro del SVG:** la letra es «el único `<text>` dentro de la caja» y cualquier `transform` rechaza la placa. El gabinete se exportó sin medidas sobre las piezas y los PDF de Casa Mueble sí las muestran (algunas en vertical). Si el SVG real las trae, las piezas quedarían sin letra y la placa podría quedar `transform-no-soportado`. **Verificación (la hace el equipo, sin Casa Mueble):** reexportar el gabinete desde OpenCutList con las medidas visibles y pasarlo por `leerPlaca`. **Si falla, propuesta ASUMIDA:** un `transform` en un `<text>` no rechaza la placa (ese texto se ignora); con varios textos en una pieza, la letra es el único que no termina en «mm» ni es solo un número; sumar ese SVG al fixture. No bloquea.
 
 ## 14. Historial
+- **11/12/2026, enmiendas del §8** (solo documentos): aplicadas en `spec-esquema-pdf.md` (§9, RP10), `modelo-de-datos.md` (entidad 13) y `spec-s6-experiencia-operario.md` (S6-D12). Las contradicciones que quedan en el resto de esos documentos están en el §8 (E-1 a E-10), sin resolver.
 - **10/12/2026, sesión R4-F** (rama `r4-seccion-de-cortes`): la pantalla `/erp/proyectos/{uuid}/cortes` (`src/app/erp/proyectos/[uuid]/cortes/page.tsx`; `src/components/erp/cortes/`: `SeccionCortes`, `PlacaDibujo`, `ListaCortes`, `MiniFicha`, `RegistroCortes` y `pedidos.ts`; `src/lib/cortes/vista.ts`, puro) y «Ver cortes» en `ProyectoErp`. R4-44 a R4-52, R4-55 a R4-58, R4-60, R4-61 y R4-63 pasan a Implementado. Pruebas: `tests/cortes/vista.test.ts` y `tests/erp/cortes.pantalla.test.ts`, que monta la pantalla con un `fetch` que llama a las funciones reales de la API sobre la persistencia en memoria. La API y las migraciones no cambiaron. Parada U-pantalla aprobada por el equipo el 10/12.
   - **Decisiones del equipo (10/12), en el §6.5:** la mini-ficha cuenta «Cortes de la pieza: N de M» sin los de borde y suma «Refilado junto al borde: hecho / sin hacer» solo si la pieza tiene uno; `nombre: ""` se muestra «Pieza C04»; el envío nuevo **avisa y ofrece «Recargar»** en lugar de recargar solo; 503 deja reintentar; 401, 403 y 404 con mensajes claros, sin códigos; el caso sintético se rotula.
   - **Cambios de la parada U-pantalla (aprobados por el equipo):** línea de corte hecho en `slate-500` (la `slate-300` no se veía) y «Reintentar» como botón de 44 px.

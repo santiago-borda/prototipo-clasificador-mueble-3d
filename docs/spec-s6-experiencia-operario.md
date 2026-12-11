@@ -1,6 +1,6 @@
 # Especificación — S6: experiencia del operario (guía de armado, progreso y medición)
 
-Versión: **v0.1 (17/11/2026), borrador a aprobar por el equipo.** No hay código. Es la spec con más datos del dominio sin confirmar: leer §7 antes de aprobar.
+Versión: **v0.1 (17/11/2026), borrador a aprobar por el equipo.** No hay código. Es la spec con más datos del dominio sin confirmar: leer §7 antes de aprobar. Enmienda del 11/12: S6-D12.
 Antecedentes: `docs/modelo-de-datos.md` (entidades 7 y 12 a 16), `docs/adr/ADR-004-autenticacion.md` (operario sin usuario), `docs/diagnostico-2026-11.md` (A1, A3), `docs/consultas-casa-mueble-arquitectura.md` (CA-4, CA-9, CA-13, CA-15, CA-16), `docs/contexto-casa-mueble-pdf.md` (R4).
 Condición: S2 cerrada. S4 hace falta solo para cargar los pasos desde el backoffice.
 
@@ -34,7 +34,7 @@ Incluye:
 | S6-D9 | Eventos de uso: `qr-escaneado`, `ficha-abierta`, `guia-abierta`, `paso-visto`, `paso-hecho`, `paso-deshecho`, `corte-marcado`. Catálogo cerrado. Cada uno con hora del servidor y hora del celular. | Modelo de datos §4.5. |
 | S6-D10 | Registrar un evento nunca frena al operario: si falla, la pantalla sigue y el evento se pierde (se cuenta la falla). Marcar un paso sí espera la respuesta; si falla, lo dice y deja reintentar. | El progreso importa; la medición es secundaria. |
 | S6-D11 | Informe de tiempos (solo backoffice): por mueble, duración entre `guia-abierta` y el último `paso-hecho`, y duración por paso (de `paso-visto` a `paso-hecho`). Se informa la mediana y la cantidad de datos, nunca por dispositivo ni por nombre. | CA-16. No es una herramienta de control de personas. |
-| S6-D12 | Check de cortes: se crean las tablas `board_sheet`, `cut_check` y `physical_piece` y los casos de uso `marcarCorte` y `desmarcarCorte` con el supuesto R4 (un check por pieza física por tablero, sin orden). **No se hace pantalla** hasta las consultas 35 a 37. | R4 provisorio; el modelo es barato de ajustar, una pantalla no. |
+| S6-D12 | **El check de cortes sale de S6**: lo cubre `docs/spec-r4-seccion-de-cortes.md` (un check por corte del SVG, eventos en `cut_event`, con pantalla). Reemplaza a la decisión del 17/11: tablas y casos de uso con un check por pieza física por tablero, sin pantalla. | Enmienda del §8 de la spec R4 (11/12). |
 | S6-D13 | La revisión humana de asociaciones (`association_review`) se crea acá como tabla y caso de uso (`decidirAsociacion`), con la regla: no se publica una versión con instancias dudosas o sin asociar sin revisión. La pantalla de revisión es la del spike de CSV, adaptada, y se especifica aparte. | Modelo de datos §4.4. Sin esto no hay versión publicada con guía. |
 
 ## 3. Contrato (casos de uso, TypeScript puro en `src/assembly/`)

@@ -1,6 +1,6 @@
 # Modelo de datos objetivo
 
-Fecha: 17/11/2026 · Sesión 1 · Estado: **propuesta, a aprobar por el equipo**.
+Fecha: 17/11/2026 · Sesión 1 · Estado: **propuesta, a aprobar por el equipo**. Enmienda del 11/12: entidad 13 (§8 de `spec-r4-seccion-de-cortes.md`).
 Antecedentes: ADR-002 (base y capa de acceso), ADR-003 (archivos), ADR-004 (sesión), ADR-005 (ERP), `src/data/types.ts` (tipos de la ficha), `src/engine/types.ts` (`AssociationRun`), `src/pdf/listing.ts` (`Listing`).
 
 Es el modelo al que se llega al final de S6. Cada sesión crea solo las tablas que usa (columna «Sesión»). Los nombres de tabla son una propuesta; los tipos exactos se fijan en la spec de S2.
@@ -31,7 +31,7 @@ Es el modelo al que se llega al final de S6. Cada sesión crea solo las tablas q
 | 10 | Listado | `listing` | El listado de piezas leído de un PDF, un CSV o cargado a mano. | `id`, `design_version_id`, `source` (pdf, csv, manual), `source_file_id` (opcional), `status` (bloqueado, borrador, publicable), `listado_id` (sha256; solo si es publicable), `document` (el `Listing` completo, con excluidos y filas sin código) | S2 |
 | 11 | Corrida del motor | `engine_run` | Un `AssociationRun` completo. | `id`, `design_version_id`, `engine_run_id` (sha256), `model_id`, `listado_id`, `passes`, `document` (el run), `created_at`. Único: (`design_version_id`, `engine_run_id`) | S2 |
 | 12 | Revisión humana | `association_review` | La decisión de una persona sobre una instancia dudosa o sin asociar. | `id`, `engine_run_id`, `instance_key`, `decision` (confirmar, reasignar, descartar), `piece_type_id` (opcional), `reason`, `reviewer_user_id`, `created_at`. Solo se agrega; vale la última por instancia. | S6 |
-| 13 | Tablero y check de cortes | `board_sheet`, `cut_check` | Una hoja de tablero del listado de cortes, y la marca de «pieza cortada». **Provisorio (R4).** | `board_sheet`: `design_version_id`, `material`, `sheet_index`, `sheet_count`. `cut_check`: `board_sheet_id`, `physical_piece_id`, `checked_at`, `undone_at`, autor | S6 |
+| 13 | Check de cortes | `cut_event` | En el flujo del ERP reemplaza a `board_sheet` y `cut_check`. Un evento sobre un corte de una placa de un envío (`job`): hecho, deshecho o reinicio. La relación con `physical_piece` (S6) queda para cuando exista la versión de diseño del ERP. | `id`, `job_id`, la placa (`sheet_sha256`, `sheet_position`), `seq`, `kind`, `cut_id` (vacío solo en un reinicio), `erp_user_id`, `display_name` (opcional), `occurred_at`. Único: (`tenant_id`, `job_id`, `sheet_sha256`, `sheet_position`, `seq`). Spec R4 §6.4, migración `0003_cortes` | R4 |
 | 14 | Paso de armado | `assembly_step`, `assembly_step_piece` | Un paso de la guía y los tipos de pieza que usa. | `assembly_step`: `design_version_id`, `module_id` (opcional), `position`, `title`, `text`, `image_file_id` (opcional). `assembly_step_piece`: `step_id`, `piece_type_id`, `quantity` | S6 |
 | 15 | Progreso de armado | `assembly_progress` | Un paso marcado como hecho, o deshecho. | `id`, `assembly_step_id`, `kind` (hecho, deshecho), `occurred_at`, autor | S6 |
 | 16 | Evento de uso | `usage_event` | Un hecho con hora, para medir tiempos. | `id`, `type`, `occurred_at` (hora del servidor), `client_at`, `furniture_id`, `design_version_id`, `piece_type_id` (opcional), `payload`, autor | S6 |

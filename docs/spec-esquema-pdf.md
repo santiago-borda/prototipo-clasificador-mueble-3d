@@ -53,7 +53,7 @@ Por eso el esquema registra **qué columnas trae** cada documento (`columns`, §
 | RP7 | La designación es proyecto-mueble-módulo-corte; el número de corte es continuo en el proyecto | Reunión 20/10 | Verbal. **No se usa**: el código sigue opaco (AS1 del motor, consulta 42) hasta la confirmación escrita |
 | RP8 | `TextoPdf` es determinista y sin IA; `OcrLlm` solo hace análisis previo, se valida con el esquema y contra el .dae, y **nunca decide** | Pedido del equipo (28/10); principios del motor | Decisión del equipo |
 | RP9 | Se reutilizan `PieceType` y la serialización de `listadoId` (motor §5.1, **enmendada** por `docs/spec-adapter-observation-listadoid.md` §2.1: filas `ListadoRow`, `edgeBanding` admite `"sin-definir"`) | Pedido del equipo | Decisión del equipo; enmienda aprobada el 7/11 (E1) |
-| RP10 | R4: el "listado de cortes" es la **lista de piezas por tablero** (no una secuencia de cortes) | Equipo, 28/10 | **Supuesto PROVISORIO**, a confirmar con Casa Mueble (§9); formato de Gabriel PENDIENTE (consultas 35–37) |
+| RP10 | R4 **no sale del PDF**: la fuente es el SVG de OpenCutList y el check es **por corte**. Reemplaza «el listado de cortes es la lista de piezas por tablero», con una casilla por pieza física por tablero (28/10) | `docs/spec-r4-seccion-de-cortes.md` v0.2, aprobada por el equipo el 04/12 (D-02) | El check por corte es **ASUMIDO**, reversible (§9) |
 | RP11 | Nada del segundo fixture entra al repo | `CLAUDE.md` | Vigente hasta que el equipo decida qué se commitea. **3/11:** Casa Mueble aprobó el uso de los archivos del segundo fixture sin restricciones de titularidad (confirmación escrita pendiente) y el repo es público por acuerdo con Casa Mueble: la titularidad ya no lo impide |
 
 ## 4. Esquema tipado
@@ -372,24 +372,13 @@ function parseCutListText(input: PdfTextInput): PdfReading;  // pura; reader = "
 
 ## 9. Sección de cortes (R4)
 
-**Supuesto de trabajo PROVISORIO (equipo, 28/10), a confirmar con Casa Mueble:** el "listado de cortes" es la **lista de piezas por tablero**. El PDF no trae la secuencia de cortes (solo totales: "Número de cortes", "Longitud de cortes"), así que no se modela.
+**R4 no depende del PDF** (enmienda del §8 de la spec R4, 11/12). La especifica `docs/spec-r4-seccion-de-cortes.md`:
 
-Datos que R4 necesita del esquema (todos ya están en §4):
+- **Fuente:** el SVG de placas de OpenCutList, que llega en el envío del ERP, cruzado con el CSV para los códigos. El PDF no se lee para R4.
+- **Unidad del check:** el **corte** del SVG (D-02, **ASUMIDO**, reversible). La pieza «cortada» se deriva de los cortes y no se guarda aparte.
+- **Orden, guardado y pantalla:** orden propuesto (D-R4-1), eventos en `cut_event` y pantalla dentro del iframe del ERP. Lo que sigue sin confirmar con Casa Mueble está en el §4 y el §12 de esa spec.
 
-| Dato | Campo |
-|---|---|
-| Qué tablero | `header.material`, `header.thicknessMm`, `Board.index` / `total`, `lengthMm` × `widthMm` |
-| Qué piezas se cortan en ese tablero | `Board.pieces[]`: `letter`, `code`, `name`, `quantity`, `finalL`, `finalA` |
-| Cuántas veces | `quantity` (y `diagram[].count`, que tiene que coincidir: INV-3) |
-| Con qué canto | `edges` |
-
-**Unidad del check (propuesta):** una casilla por pieza física por tablero: `(pdfId, Board.index, letter, n)` con `n = 1..quantity`. Las casillas de una misma letra son intercambiables: el PDF no da posiciones, así que no se puede decir **cuál** de las ocurrencias del diagrama es la `n`.
-
-**PENDIENTE (no se suponen):**
-- Formato exacto que quiere Gabriel (consulta 35), por placa o por material (36), dispositivo, registro de quién y cuándo, uso simultáneo (37).
-- Si el check va sobre el diagrama, sobre la lista o en los dos (notas del 15/10: "puede hacerse desde la optimización o desde el listado").
-- **Contradicción a resolver con Casa Mueble:** la nota del 15/10 dice "se hacen primero los cortes verticales que cruzan toda la placa". Eso exige un **orden de cortes**, que la lista de piezas por tablero no da y el PDF no trae. Si se confirma, este supuesto cae y R4 necesita otra fuente.
-- Dónde se guardan los checks: es estado compartido y escrito; `CLAUDE.md` hoy no permite base de datos. Se especifica aparte.
+**Reemplazado:** el supuesto provisorio del 28/10 (el «listado de cortes» como lista de piezas por tablero, con una casilla por pieza física por tablero). El esquema del §4 no cambia.
 
 ## 10. Trazabilidad
 
@@ -465,3 +454,4 @@ Transcripción en `tests/fixtures/pdf/olmo.json`. **No se corrigió ni el mock n
 - **5/11:** se aplica la §13 de `docs/spec-extraccion-pdf.md`: `PdfReading` suma `evidence` (ok, solo `OcrLlm`) y `lectura-fallida` (no ok, también en el catálogo de §7.3); §8.3, privacidad según la autorización del 3/11 (falta la captura escrita, P-04). Se anonimiza `docs/`: "primer fixture" y "segundo fixture" en la prosa; las rutas reales del repo (código en línea) no cambian.
 - **7/11:** nueva razón `canteado-sin-definir` en el catálogo cerrado (§7.3) y en el cruce (§7.2): con la columna de cantos ausente no se compara el canteado y se informa sin bajar el nivel. Decisión D5 de `docs/spec-sesion-2b-listado-cruce.md` v0.3. `src/pdf/reasons.ts` se actualiza en la sesión de implementación.
 - **10/11:** §8.2, "Granularidad con OCR": `PdfTextInput.layout` con tres parámetros (`joinGapRatio`, `glueGapRatio`, `rowToleranceRatio`), por defecto los de TextoPdf, y valores PROVISORIOS para OCR (1,5, 0,4 y 0,3) calibrados con las respuestas de Cloud Vision al fixture sintético; a revalidar con una página real (P-04). Motivo: el diagnóstico del 10/11 mostró que `parseText.ts` no leía la salida real de Vision (`estructura-no-reconocida` en los tres PDF sintéticos).
+- **11/12:** §9 y RP10, enmienda del §8 de `docs/spec-r4-seccion-de-cortes.md`: R4 deja de depender del PDF y el check pasa a ser por corte del SVG. El esquema (§4) y las invariantes no cambian.

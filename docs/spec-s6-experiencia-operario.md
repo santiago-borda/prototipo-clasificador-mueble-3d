@@ -1,7 +1,7 @@
 # Especificación — S6: experiencia del operario (guía de armado, progreso y medición)
 
-Versión: **v0.1 (17/11/2026), borrador a aprobar por el equipo.** No hay código. Es la spec con más datos del dominio sin confirmar: leer §7 antes de aprobar. Enmienda del 11/12: S6-D12.
-Antecedentes: `docs/modelo-de-datos.md` (entidades 7 y 12 a 16), `docs/adr/ADR-004-autenticacion.md` (operario sin usuario), `docs/diagnostico-2026-11.md` (A1, A3), `docs/consultas-casa-mueble-arquitectura.md` (CA-4, CA-9, CA-13, CA-15, CA-16), `docs/contexto-casa-mueble-pdf.md` (R4).
+Versión: **v0.1 (17/11/2026), borrador a aprobar por el equipo.** No hay código. Es la spec con más datos del dominio sin confirmar: leer §7 antes de aprobar. Enmiendas del 11/12: el check de cortes y `physical_piece` salen de S6 (S6-D9, S6-D12).
+Antecedentes: `docs/modelo-de-datos.md` (entidades 12 y 14 a 16), `docs/adr/ADR-004-autenticacion.md` (operario sin usuario), `docs/diagnostico-2026-11.md` (A1, A3), `docs/consultas-casa-mueble-arquitectura.md` (CA-4, CA-9, CA-13, CA-16).
 Condición: S2 cerrada. S4 hace falta solo para cargar los pasos desde el backoffice.
 
 ---
@@ -15,9 +15,8 @@ Incluye:
 2. Progreso: marcar un paso como hecho y deshacerlo.
 3. Carga de pasos en el backoffice (a mano).
 4. Eventos de uso y un informe de tiempos.
-5. Modelo y casos de uso del check de cortes, **sin pantalla** (R4 sin confirmar).
 
-**No es objetivo:** generar el orden de armado automáticamente; la pantalla del check de cortes; trabajar sin conexión; cambiar la ficha, el visor o el escáner (salvo la parada U-ficha); tiempos por persona.
+**No es objetivo:** generar el orden de armado automáticamente; el check de cortes (lo cubre `docs/spec-r4-seccion-de-cortes.md`); trabajar sin conexión; cambiar la ficha, el visor o el escáner (salvo la parada U-ficha); tiempos por persona.
 
 ## 2. Decisiones
 
@@ -31,10 +30,10 @@ Incluye:
 | S6-D6 | La guía se abre por un enlace con el id opaco de la versión publicada (no por el QR de una pieza, que no cambia). | No tocar la ficha. Ver U-ficha. |
 | S6-D7 | El progreso es por mueble, compartido entre dispositivos: si dos operarios arman el mismo mueble, ven el mismo avance. Se guarda como eventos (hecho, deshecho); el estado de un paso es el de su último evento. | CA-13 (una unidad por mueble, ASUMIDO). Regla 5 del modelo. |
 | S6-D8 | Autor de un evento del operario: identificador aleatorio del dispositivo (cookie propia, un año) y nombre opcional. Nunca se presenta como identidad verificada. | ADR-004, decisión 6. |
-| S6-D9 | Eventos de uso: `qr-escaneado`, `ficha-abierta`, `guia-abierta`, `paso-visto`, `paso-hecho`, `paso-deshecho`, `corte-marcado`. Catálogo cerrado. Cada uno con hora del servidor y hora del celular. | Modelo de datos §4.5. |
+| S6-D9 | Eventos de uso: `qr-escaneado`, `ficha-abierta`, `guia-abierta`, `paso-visto`, `paso-hecho`, `paso-deshecho`. Catálogo cerrado. Cada uno con hora del servidor y hora del celular. | Modelo de datos §4.5. |
 | S6-D10 | Registrar un evento nunca frena al operario: si falla, la pantalla sigue y el evento se pierde (se cuenta la falla). Marcar un paso sí espera la respuesta; si falla, lo dice y deja reintentar. | El progreso importa; la medición es secundaria. |
 | S6-D11 | Informe de tiempos (solo backoffice): por mueble, duración entre `guia-abierta` y el último `paso-hecho`, y duración por paso (de `paso-visto` a `paso-hecho`). Se informa la mediana y la cantidad de datos, nunca por dispositivo ni por nombre. | CA-16. No es una herramienta de control de personas. |
-| S6-D12 | **El check de cortes sale de S6**: lo cubre `docs/spec-r4-seccion-de-cortes.md` (un check por corte del SVG, eventos en `cut_event`, con pantalla). Reemplaza a la decisión del 17/11: tablas y casos de uso con un check por pieza física por tablero, sin pantalla. | Enmienda del §8 de la spec R4 (11/12). |
+| S6-D12 | **El check de cortes sale de S6**: lo cubre `docs/spec-r4-seccion-de-cortes.md` (un check por corte del SVG, eventos en `cut_event`, con pantalla). Reemplaza a la decisión del 17/11: tablas y casos de uso con un check por pieza física por tablero, sin pantalla. S6 no crea `board_sheet`, `cut_check` ni, por ahora, `physical_piece`: esta queda para cuando exista la versión de diseño del ERP. | Enmienda del §8 de la spec R4 y decisión del equipo (11/12). |
 | S6-D13 | La revisión humana de asociaciones (`association_review`) se crea acá como tabla y caso de uso (`decidirAsociacion`), con la regla: no se publica una versión con instancias dudosas o sin asociar sin revisión. La pantalla de revisión es la del spike de CSV, adaptada, y se especifica aparte. | Modelo de datos §4.4. Sin esto no hay versión publicada con guía. |
 
 ## 3. Contrato (casos de uso, TypeScript puro en `src/assembly/`)
@@ -46,10 +45,9 @@ export function marcarPaso(deps, guideId: string, stepId: string, autor: AutorOp
 export function registrarEvento(deps, evento: NuevoEvento): Promise<void>;
 export function informeDeTiempos(deps, session: Session, furnitureId: string): Promise<InformeTiempos>;
 export function decidirAsociacion(deps, session: Session, input: NuevaRevision): Promise<void>;
-export function marcarCorte(deps, guideId: string, boardSheetId: string, physicalPieceId: string, autor: AutorOperario): Promise<void>;
 ```
 
-Excepciones con nombre: `GuiaNoPublicadaError`, `PasoInexistenteError`, `PiezaFueraDeLaVersionError(code)`, `CantidadExcedidaError(code, pedida, disponible)`, `EventoDesconocidoError(type)`, `VersionConDudosasError(pendientes)`, `PiezaFisicaInexistenteError`.
+Excepciones con nombre: `GuiaNoPublicadaError`, `PasoInexistenteError`, `PiezaFueraDeLaVersionError(code)`, `CantidadExcedidaError(code, pedida, disponible)`, `EventoDesconocidoError(type)`, `VersionConDudosasError(pendientes)`.
 
 ## 4. Requisitos
 
@@ -86,7 +84,6 @@ Automáticas (`tests/assembly/`): casos de uso con repositorios en memoria y rel
 | PO-11 | O10, S6-D11 | informe con eventos de tres dispositivos y reloj fijo | medianas calculadas a mano; ningún identificador de dispositivo ni nombre en la salida |
 | PO-12 | O11 | `guardarPasos` sin sesión; con permiso de lectura; sobre una versión publicada | `SesionRequeridaError`; `PermisoDenegadoError`; `VersionInmutableError` |
 | PO-13 | O12 | publicar con una instancia dudosa sin revisión; después de `decidirAsociacion` | `VersionConDudosasError(1)`; se publica |
-| PO-14 | S6-D12 | `marcarCorte` dos veces la misma pieza física en el mismo tablero; pieza de otro mueble | un solo check vigente; `PiezaFisicaInexistenteError` |
 | PO-15 | S6-D4 | toque en «Hecho, siguiente» y «Deshacer» dentro de los 10 s (reloj falso); después de los 10 s | vuelve al paso y queda pendiente; el botón ya no está |
 | **PO-16** | O13 | pruebas existentes de la ficha, el visor, el escáner y el importador, sin modificar | pasan |
 | PO-17 | — | `src/assembly/` (casos de uso) | no importa `next/*`, React ni three (prueba estática) |
@@ -112,7 +109,6 @@ Sin dependencias nuevas.
 | Los pasos se cargan a mano | CA-9 | Se suma un importador de pasos; el modelo no cambia |
 | Un mueble se fabrica una vez | CA-13 | Se agrega la entidad «unidad» y el progreso pasa a ser por unidad |
 | El operario no inicia sesión | CA-4 | Un ajuste por carpintería exige sesión para escribir progreso |
-| Check de cortes: un check por pieza física por tablero, sin orden | CA-15 (consultas 35 a 37) | Cambian `board_sheet` y `cut_check`; no hay pantalla que rehacer |
 | Se miden tiempos por dispositivo, sin datos personales, y no se muestran por persona | CA-16 | Se ajusta el catálogo de eventos o el informe |
 | 10 segundos para deshacer; 56 px; 18 px | M-S6 | Son constantes |
 
@@ -122,8 +118,7 @@ Sin dependencias nuevas.
 2. Casos de uso de pasos y progreso (PO-1 a PO-5, PO-12).
 3. Revisión humana y regla de publicación (PO-13).
 4. Eventos e informe (PO-8, PO-9, PO-11).
-5. Check de cortes, sin pantalla (PO-14).
-6. Paradas U-pasos y U-pantalla; pantalla de la guía (PO-6, PO-7, PO-10, PO-15).
-7. Carga de pasos en el backoffice.
-8. Parada U-ficha.
-9. PO-16, PO-17 y M-S6. Actualizar `CLAUDE.md`.
+5. Paradas U-pasos y U-pantalla; pantalla de la guía (PO-6, PO-7, PO-10, PO-15).
+6. Carga de pasos en el backoffice.
+7. Parada U-ficha.
+8. PO-16, PO-17 y M-S6. Actualizar `CLAUDE.md`.

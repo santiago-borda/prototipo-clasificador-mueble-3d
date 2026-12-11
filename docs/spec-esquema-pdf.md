@@ -13,8 +13,9 @@ Casa Mueble entrega el listado de piezas como **PDF del complemento OpenCutList 
 
 1. lee el PDF y lo convierte a un **documento tipado** (`CutListPdf`, §4);
 2. lo valida contra sus **invariantes** (§5) y contra el **.dae** (§7);
-3. arma el **listado** (`PieceType[]`) con el mismo contrato y la misma serialización que usa el motor (§6), para que `listadoId` no cambie de definición;
-4. deja los datos que necesita la **sección de cortes** (R4, §9).
+3. arma el **listado** (`PieceType[]`) con el mismo contrato y la misma serialización que usa el motor (§6), para que `listadoId` no cambie de definición.
+
+La **sección de cortes** (R4) no sale del PDF (§9).
 
 Principios (los del motor, sin cambios): **la IA nunca decide sola**; **conservador** (ante la duda, `dudosa`); **explicable** (cada `dudosa` lleva sus razones de un catálogo cerrado); **nada no confirmado se inventa** (va como PENDIENTE).
 
@@ -393,7 +394,7 @@ function parseCutListText(input: PdfTextInput): PdfReading;  // pura; reader = "
 | RP7 Designación | §7.1 (código opaco) | TP-30 a TP-35 |
 | RP8 Fuentes | §8 | TP-50 a TP-55 |
 | RP9 Listado y `listadoId` | §6, INV-14 | TP-60 a TP-63 |
-| RP10 R4 | §9, INV-3 | TP-08, TP-09, TP-70 |
+| RP10 R4 | §9: no sale del PDF | ninguna en este plan (`spec-r4-seccion-de-cortes.md` §10) |
 | RP11 Privacidad | §8.3, fixtures | TP-71, TP-72 |
 | Diagrama | INV-3, INV-5 | TP-08, TP-09, TP-16 |
 | Tablero | INV-8, INV-13 | TP-17, TP-18 |
@@ -405,7 +406,6 @@ function parseCutListText(input: PdfTextInput): PdfReading;  // pura; reader = "
 - **Canto 0,22 y gola 404 × 36:** confirmados por Casa Mueble el 16/10 (consultas 32 y 31, según `CLAUDE.md`). Siguen diciendo otra cosa, y **falta actualizarlos** (fuera de esta spec): el mock (0,45; gola "provisoria"), `ESTADO.md`, `tests/helpers/syntheticDef.ts` (0,45), el comentario de `src/model/edgeLayout.ts` ("el canto real es 0,45 mm") y el dashboard (consulta 32 "sin respuesta"). El esquema no fija el espesor del canto: guarda el texto del PDF (`thicknessText`, "~ 0 mm").
 - **Ancho 22 mm y tipo ABS en el primer fixture:** no aparecen en ningún PDF del primer fixture (la planilla solo dice "Canto de 0.22"). En el segundo fixture el PDF dice "x 22 mm"; "ABS" no aparece en ninguno.
 - **Columna de cantos ausente:** `[]` o `null`, ABIERTO (§6, PDF-2).
-- **R4:** piezas por tablero contra "cortes verticales primero" (§9).
 - **Designación:** la regla 6 del 20/10 ("proyecto-mueble-módulo-corte") contra el código opaco (AS1, consulta 42). Se mantiene opaco.
 
 ### Preguntas para Casa Mueble
@@ -423,9 +423,8 @@ Llevan una numeración provisoria; al pasarlas al archivo de consultas se les as
 | PDF-7 | Para R4, ¿se corta la placa entera, como en la optimización, o una fracción, como en la planilla de compra? | §9, anexo D10 |
 | PDF-8 | "La fibra sigue la longitud": ¿L sigue siempre la veta? | INV-7 |
 | PDF-9 | ¿Una misma pieza puede aparecer en dos materiales o espesores? | INV-10 |
-| — | R4: ¿el check es por pieza física por tablero, o hace falta el orden de los cortes ("verticales primero")? Va con las consultas 35–37 | §9 |
 
-Siguen abiertas además la 56 (leyenda de cantos por escrito), 58, 51, 42 y 35–37.
+Siguen abiertas además la 56 (leyenda de cantos por escrito), 58, 51 y 42. Las 35 a 37 (R4) están en `spec-r4-seccion-de-cortes.md` §12.
 
 ## 12. Anexo — Diferencias entre los PDF del primer fixture y el mock
 
@@ -455,3 +454,4 @@ Transcripción en `tests/fixtures/pdf/olmo.json`. **No se corrigió ni el mock n
 - **7/11:** nueva razón `canteado-sin-definir` en el catálogo cerrado (§7.3) y en el cruce (§7.2): con la columna de cantos ausente no se compara el canteado y se informa sin bajar el nivel. Decisión D5 de `docs/spec-sesion-2b-listado-cruce.md` v0.3. `src/pdf/reasons.ts` se actualiza en la sesión de implementación.
 - **10/11:** §8.2, "Granularidad con OCR": `PdfTextInput.layout` con tres parámetros (`joinGapRatio`, `glueGapRatio`, `rowToleranceRatio`), por defecto los de TextoPdf, y valores PROVISORIOS para OCR (1,5, 0,4 y 0,3) calibrados con las respuestas de Cloud Vision al fixture sintético; a revalidar con una página real (P-04). Motivo: el diagnóstico del 10/11 mostró que `parseText.ts` no leía la salida real de Vision (`estructura-no-reconocida` en los tres PDF sintéticos).
 - **11/12:** §9 y RP10, enmienda del §8 de `docs/spec-r4-seccion-de-cortes.md`: R4 deja de depender del PDF y el check pasa a ser por corte del SVG. El esquema (§4) y las invariantes no cambian.
+- **11/12:** §1, §10 y §11 alineados con lo anterior (E-1 a E-3 del §8 de la spec R4).

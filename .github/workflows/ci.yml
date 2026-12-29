@@ -1,0 +1,131 @@
+# Integración continua (RNF-11): análisis estático, tipos, build, pruebas con y sin base de datos y Eval Harness
+# en cada solicitud de integración y en cada cambio de la rama principal. No despliega: de eso se encarga Vercel.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  calidad:
+    name: Lint, tipos y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
+  pruebas-sin-base:
+    name: Pruebas sin base de datos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: npm test
+        shell: bash # con pipefail: si las pruebas fallan, el paso falla aunque tee termine bien
+        run: |
+          { echo "commit: $(git rev-parse HEAD)"; echo "fecha: $(date -u +%FT%TZ)"; echo "node: $(node -v)"; } > salida-pruebas.txt
+          npm test 2>&1 | tee -a salida-pruebas.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pruebas-sin-base
+          path: salida-pruebas.txt
+
+  pruebas-con-base:
+    name: Pruebas con PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17 # la misma versión que docker-compose.yml
+        env:
+          POSTGRES_USER: pfg
+          POSTGRES_DB: pfg
+          POSTGRES_PASSWORD: solo-ci # base descartable, vive lo que dura el trabajo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pfg -d pfg"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      URL_BASE_CI: postgres://pfg:solo-ci@127.0.0.1:5432/pfg
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Migraciones y datos de ejemplo
+        env:
+          DATABASE_URL: ${{ env.URL_BASE_CI }}
+        run: npm run db:migrate && npm run db:seed
+      - name: npm test
+        shell: bash
+        env:
+          TEST_DATABASE_URL: ${{ env.URL_BASE_CI }}
+        run: |
+          { echo "commit: $(git rev-parse HEAD)"; echo "fecha: $(date -u +%FT%TZ)"; echo "node: $(node -v)"; } > salida-pruebas.txt
+          npm test 2>&1 | tee -a salida-pruebas.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pruebas-con-base
+          path: salida-pruebas.txt
+
+  eval:
+    name: Eval Harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # npm run eval sale con 1 hasta que exista eval/esperados.json (tarea T12): G2 falla por diseño. El paso siguiente
+      # acepta solo esa falla; cualquier otra compuerta que falle (G3, G4 o G2 por otro motivo) detiene la integración.
+      - name: npm run eval
+        run: npm run eval || true
+      - name: Compuertas
+        run: |
+          node -e '
+            const { gate } = JSON.parse(require("node:fs").readFileSync("eval/out/reporte.json", "utf8"));
+            for (const c of gate.checks) console.log(`${c.id}: ${c.status} (${c.detail})`);
+            const pendiente = (c) => c.id === "G2" && c.detail.includes("falta esperados");
+            const fallas = gate.checks.filter((c) => c.status === "falla" && !pendiente(c));
+            if (fallas.length > 0) { console.error(`Fallan: ${fallas.map((c) => c.id).join(", ")}`); process.exit(1); }
+          '
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: reporte-eval
+          path: eval/out/

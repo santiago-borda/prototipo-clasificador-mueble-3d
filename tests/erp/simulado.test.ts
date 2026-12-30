@@ -115,7 +115,17 @@ describe("IE-7: descarga de las URLs firmadas", () => {
   });
 });
 
+// Cambia siempre el primer carácter de la firma: si ya es "X", pone "Y".
+const alterarFirma = (url: string) => url.replace(/sig=(.)/, (_, c: string) => (c === "X" ? "sig=Y" : "sig=X"));
+
 describe("IE-13: ERP simulado", () => {
+  it("la alteración de la firma cambia la URL aunque empiece con X", () => {
+    for (const firma of ["Xabc", "Yabc", "abc"]) {
+      const url = `${BASE_ERP}/blob/olmo.zip?exp=1&sig=${firma}`;
+      expect(alterarFirma(url), firma).not.toBe(url);
+    }
+  });
+
   it("sirve el descubrimiento y el JWKS (RS256, sin clave privada)", async () => {
     const { sim } = crearEntorno();
     const desc = await (await sim.manejar(new Request(`${BASE_ERP}/.well-known/openid-configuration`))).json();
@@ -145,7 +155,7 @@ describe("IE-13: ERP simulado", () => {
     expect(url).toContain("&sig=");
     const zip = new Uint8Array(await (await sim.manejar(new Request(url))).arrayBuffer());
     expect(Buffer.from(extraerDae(zip, { maxBytes: 20 * 1024 * 1024 }).bytes).equals(Buffer.from(DAE_OLMO))).toBe(true);
-    expect((await sim.manejar(new Request(url.replace(/sig=./, "sig=X")))).status).toBe(403);
+    expect((await sim.manejar(new Request(alterarFirma(url)))).status).toBe(403);
     avanzar(15 * 60 * 1000 + 1000);
     expect((await sim.manejar(new Request(url))).status).toBe(403);
   });
